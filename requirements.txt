@@ -1,5 +1,1 @@
-python-telegram-bot==21.6
-requests
-pandas
-numpy
-ta
+Flask==3.1.0
