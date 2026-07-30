@@ -1,3 +1,14 @@
-from telegram_bot import send_signal
+import os
+from flask import Flask
 
-send_signal("🚀 Bot Started Successfully")
+app = Flask(__name__)
+
+@app.route("/")
+def home():
+    return "Gold Telegram Bot is running!"
+
+if __name__ == "__main__":
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 8080))
+    )
