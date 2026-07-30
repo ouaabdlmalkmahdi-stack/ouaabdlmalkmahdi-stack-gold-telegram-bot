@@ -1,17 +1,28 @@
 import requests
-import os
-
-API_KEY = os.getenv("API_KEY")
+from config import API_KEY
 
 BASE_URL = "https://api.twelvedata.com/time_series"
 
 
-def get_data(symbol="XAU/USD", interval="15min"):
+def get_data(symbol="XAU/USD", interval="5min", outputsize=100):
+    url = (
+        f"{BASE_URL}"
+        f"?symbol={symbol}"
+        f"&interval={interval}"
+        f"&outputsize={outputsize}"
+        f"&apikey={API_KEY}"
+    )
 
-    url = f"{BASE_URL}?symbol={symbol}&interval={interval}&outputsize=200&apikey={API_KEY}"
+    try:
+        response = requests.get(url, timeout=15)
+        data = response.json()
 
-    response = requests.get(url)
+        if "values" not in data:
+            print("API Error:", data)
+            return None
 
-    data = response.json()
+        return data["values"]
 
-    return data
+    except Exception as e:
+        print("Error:", e)
+        return None
