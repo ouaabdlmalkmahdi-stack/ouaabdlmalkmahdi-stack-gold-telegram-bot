@@ -1,5 +1,35 @@
 import pandas as pd
-from indicators import ema, rsi, macd, atr
+
+from indicators import (
+    ema,
+    rsi,
+    macd,
+    atr,
+    adx
+)
+
+from config import (
+    EMA_FAST,
+    EMA_MEDIUM,
+    EMA_SLOW,
+
+    RSI_PERIOD,
+    BUY_RSI_MIN,
+    BUY_RSI_MAX,
+    SELL_RSI_MIN,
+    SELL_RSI_MAX,
+
+    ATR_PERIOD,
+
+    TP1_MULTIPLIER,
+    TP2_MULTIPLIER,
+    TP3_MULTIPLIER,
+
+    SL_MULTIPLIER,
+
+    MIN_CONFIDENCE,
+    ADX_MIN
+)
 
 
 def analyze(data):
@@ -12,169 +42,181 @@ def analyze(data):
 
     df = pd.DataFrame(data)
 
-    # Convert
-    for col in ["open", "high", "low", "close"]:
-        df[col] = df[col].astype(float)
+    df["open"] = df["open"].astype(float)
+    df["high"] = df["high"].astype(float)
+    df["low"] = df["low"].astype(float)
+    df["close"] = df["close"].astype(float)
 
-    # =====================
-    # Indicators
-    # =====================
+    if "volume" in df.columns:
+        df["volume"] = df["volume"].astype(float)
 
-    df["EMA20"] = ema(df["close"], 20)
-    df["EMA50"] = ema(df["close"], 50)
-    df["EMA200"] = ema(df["close"], 200)
+    df["EMA_FAST"] = ema(df["close"], EMA_FAST)
+    df["EMA_MEDIUM"] = ema(df["close"], EMA_MEDIUM)
+    df["EMA_SLOW"] = ema(df["close"], EMA_SLOW)
 
-    df["RSI"] = rsi(df["close"])
+    df["RSI"] = rsi(df["close"], RSI_PERIOD)
 
     df["MACD"], df["MACD_SIGNAL"] = macd(df["close"])
 
-    df["ATR"] = atr(df)
+    df["ATR"] = atr(df, ATR_PERIOD)
+
+    df["ADX"] = adx(df)
 
     last = df.iloc[-1]
-    prev = df.iloc[-2]
 
-    price = last.close
+    price = float(last["close"])
 
-    atr_value = last.ATR
+    ema_fast = float(last["EMA_FAST"])
+    ema_medium = float(last["EMA_MEDIUM"])
+    ema_slow = float(last["EMA_SLOW"])
+
+    rsi_value = float(last["RSI"])
+
+    macd_value = float(last["MACD"])
+    macd_signal = float(last["MACD_SIGNAL"])
+
+    atr_value = float(last["ATR"])
+
+    adx_value = float(last["ADX"])
 
     if pd.isna(atr_value):
         return None
 
+    if pd.isna(adx_value):
+        return None
+
     confidence = 0
 
-    # =====================
-    # EMA TREND
-    # =====================
-
-    uptrend = (
-        last.EMA20 > last.EMA50 >
-        last.EMA200
+    trend_buy = (
+        ema_fast > ema_medium
+        and ema_medium > ema_slow
     )
 
-    downtrend = (
-        last.EMA20 < last.EMA50 <
-        last.EMA200
+    trend_sell = (
+        ema_fast < ema_medium
+        and ema_medium < ema_slow
     )
+        # ==========================
+    # CONFIDENCE SCORE
+    # ==========================
 
-    if uptrend:
-        confidence += 30
-
-    if downtrend:
-        confidence += 30
-
-    # =====================
-    # MACD
-    # =====================
-
-    macd_buy = (
-        last.MACD > last.MACD_SIGNAL
-        and prev.MACD <= prev.MACD_SIGNAL
-    )
-
-    macd_sell = (
-        last.MACD < last.MACD_SIGNAL
-        and prev.MACD >= prev.MACD_SIGNAL
-    )
-
-    if macd_buy or macd_sell:
+    if adx_value >= ADX_MIN:
         confidence += 20
 
-    # =====================
-    # RSI
-    # =====================
-
-    if 50 <= last.RSI <= 65:
+    if trend_buy or trend_sell:
         confidence += 20
 
-    if 35 <= last.RSI <= 50:
+    if abs(macd_value - macd_signal) > 0:
         confidence += 20
 
-    # =====================
-    # Candle Direction
-    # =====================
+    # ==========================
+    # BUY CONDITIONS
+    # ==========================
 
-    if last.close > last.open:
-        confidence += 15
+    if trend_buy:
 
-    if last.close < last.open:
-        confidence += 15
+        if BUY_RSI_MIN <= rsi_value <= BUY_RSI_MAX:
 
-    # =====================
-    # BUY
-    # =====================
+            confidence += 20
 
-    if (
-        uptrend
-        and macd_buy
-        and last.RSI > 50
-        and confidence >= 70
-    ):
+        if macd_value > macd_signal:
 
-        sl = price - atr_value * 2
+            confidence += 20
 
-        tp1 = price + atr_value * 2
-        tp2 = price + atr_value * 4
-        tp3 = price + atr_value * 6
+        if confidence >= MIN_CONFIDENCE:
 
-        rr = round((tp3-price)/(price-sl),2)
+            sl = price - (atr_value * SL_MULTIPLIER)
 
-        return {
+            tp1 = price + (atr_value * TP1_MULTIPLIER)
 
-            "signal":"BUY",
+            tp2 = price + (atr_value * TP2_MULTIPLIER)
 
-            "price":round(price,2),
+            tp3 = price + (atr_value * TP3_MULTIPLIER)
 
-            "tp1":round(tp1,2),
+            return {
 
-            "tp2":round(tp2,2),
+                "signal": "BUY",
 
-            "tp3":round(tp3,2),
+                "price": round(price, 2),
 
-            "sl":round(sl,2),
+                "tp1": round(tp1, 2),
 
-            "confidence":f"{confidence}%",
+                "tp2": round(tp2, 2),
 
-            "rr":rr
+                "tp3": round(tp3, 2),
 
-        }
+                "sl": round(sl, 2),
 
-    # =====================
-    # SELL
-    # =====================
+                "confidence": f"{confidence}%"
 
-    if (
-        downtrend
-        and macd_sell
-        and last.RSI < 50
-        and confidence >= 70
-    ):
+            }
 
-        sl = price + atr_value * 2
+    # ==========================
+    # SELL CONDITIONS
+    # ==========================
 
-        tp1 = price - atr_value * 2
-        tp2 = price - atr_value * 4
-        tp3 = price - atr_value * 6
+    if trend_sell:
 
-        rr = round((price-tp3)/(sl-price),2)
+        confidence = 0
 
-        return {
+        if adx_value >= ADX_MIN:
+            confidence += 20
 
-            "signal":"SELL",
+        confidence += 20
 
-            "price":round(price,2),
+        if SELL_RSI_MIN <= rsi_value <= SELL_RSI_MAX:
+            confidence += 20
 
-            "tp1":round(tp1,2),
+        if macd_value < macd_signal:
+            confidence += 20
 
-            "tp2":round(tp2,2),
+        confidence += 20
 
-            "tp3":round(tp3,2),
+        if confidence >= MIN_CONFIDENCE:
 
-            "sl":round(sl,2),
+            sl = price + (atr_value * SL_MULTIPLIER)
 
-            "confidence":f"{confidence}%",
+            tp1 = price - (atr_value * TP1_MULTIPLIER)
 
-            "rr":rr
+            tp2 = price - (atr_value * TP2_MULTIPLIER)
 
-        }
+            tp3 = price - (atr_value * TP3_MULTIPLIER)
+
+            return {
+
+                "signal": "SELL",
+
+                "price": round(price, 2),
+
+                "tp1": round(tp1, 2),
+
+                "tp2": round(tp2, 2),
+
+                "tp3": round(tp3, 2),
+
+                "sl": round(sl, 2),
+
+                "confidence": f"{confidence}%"
+
+            } 
+    # ==========================
+    # EXTRA FILTERS
+    # ==========================
+
+    # تجاهل السوق إذا كان ATR ضعيف جداً
+    if atr_value <= 0:
+        return None
+
+    # تجاهل السوق إذا كان ADX أقل من الحد الأدنى
+    if adx_value < ADX_MIN:
+        return None
+
+    # تجاهل إذا كان السعر قريب جداً من EMA50
+    if abs(price - ema_medium) < (atr_value * 0.10):
+        return None
+
+    # ==========================
+    # NO SIGNAL
+    # ==========================
 
     return None
