@@ -30,10 +30,8 @@ def bot_loop():
                 signal = analyze(data)
 
                 if signal:
-                    if signal:
 
-    if not is_new_signal(symbol, signal["signal"]):
-        continue
+    if not is_new_signal(symbol, signal["signal"]):continue
 
     message = f"""
 🚨 <b>MEHDI GOLD SIGNALS PRO</b>
@@ -61,7 +59,6 @@ def bot_loop():
 🤖 <b>Mehdi Gold AI</b>
 """
 
-    send_signal(message)
 
                     send_signal(message)
 
