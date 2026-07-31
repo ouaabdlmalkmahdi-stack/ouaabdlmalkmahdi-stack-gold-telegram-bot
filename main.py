@@ -30,15 +30,23 @@ def bot_loop():
 
                 if signal:
                     message = f"""
-📈 SIGNAL
+🚀 GOLD SIGNAL
 
 💰 Symbol: {symbol}
 
 📊 Signal: {signal['signal']}
 
-💵 Price: {signal['price']}
+💵 Entry: {signal['price']}
 
-🤖 Generated Automatically
+🎯 TP1: {signal['tp1']}
+
+🎯 TP2: {signal['tp2']}
+
+🛑 SL: {signal['sl']}
+
+🔥 Confidence: {signal['confidence']}
+
+🤖 AI Trading Bot
 """
 
                     send_signal(message)
