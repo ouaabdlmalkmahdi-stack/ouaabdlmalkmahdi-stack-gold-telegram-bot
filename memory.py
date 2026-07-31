@@ -1,5 +1,6 @@
 last_signals = {}
 
+
 def is_new_signal(symbol, signal, price):
 
     global last_signals
