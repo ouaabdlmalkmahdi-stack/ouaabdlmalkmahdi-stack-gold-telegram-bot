@@ -1,7 +1,4 @@
 import os
-if not os.path.exists("started.txt"):
-    send_signal("✅ Bot Started Successfully")
-    open("started.txt", "w").close()
 import time
 from threading import Thread
 from flask import Flask
@@ -13,9 +10,10 @@ from memory import is_new_signal
 
 app = Flask(__name__)
 
+
 @app.route("/")
 def home():
-    return "Gold Telegram Bot is Running!"
+    return "MEHDI GOLD AI BOT IS RUNNING"
 
 
 def bot_loop():
@@ -35,14 +33,18 @@ def bot_loop():
 
                 data = get_data(symbol)
 
+                if data is None:
+                    continue
+
                 signal = analyze(data)
 
-                if signal:
+                if signal is None:
+                    continue
 
-                    if not is_new_signal(symbol, signal["signal"]):
-                        continue
+                if not is_new_signal(symbol, signal["signal"]):
+                    continue
 
-                    message = f"""
+                message = f"""
 🚨 <b>MEHDI GOLD SIGNALS PRO</b>
 
 ━━━━━━━━━━━━━━━━━━━━
@@ -63,12 +65,12 @@ def bot_loop():
 
 📊 <b>CONFIDENCE:</b> {signal['confidence']}
 
-⚠️ <b>Risk:</b> 1% per trade
+⚠️ <b>Risk:</b> 1% Per Trade
 
 🤖 <b>MEHDI GOLD AI</b>
 """
 
-                    send_signal(message)
+                send_signal(message)
 
             except Exception as e:
                 print("ERROR:", e)
@@ -78,9 +80,11 @@ def bot_loop():
 
 if __name__ == "__main__":
 
-    send_signal("✅ Bot Started Successfully")
+    if not os.path.exists("started.txt"):
+        send_signal("✅ Bot Started Successfully")
+        open("started.txt", "w").close()
 
-    Thread(target=bot_loop).start()
+    Thread(target=bot_loop, daemon=True).start()
 
     app.run(
         host="0.0.0.0",
