@@ -1,45 +1,67 @@
-from config import RISK_PERCENT
+from config import CAPITAL, RISK_PERCENT
 
 
-def calculate_trade(entry, sl, tp1, tp2, tp3):
-
-    risk = abs(entry - sl)
-
-    reward1 = abs(tp1 - entry)
-    reward2 = abs(tp2 - entry)
-    reward3 = abs(tp3 - entry)
-
-    rr1 = round(reward1 / risk, 2) if risk else 0
-    rr2 = round(reward2 / risk, 2) if risk else 0
-    rr3 = round(reward3 / risk, 2) if risk else 0
-
-    return {
-        "risk": round(risk, 2),
-        "rr1": rr1,
-        "rr2": rr2,
-        "rr3": rr3
-    }
-
-
-def trade_allowed(confidence):
-
-    try:
-        value = int(str(confidence).replace("%", ""))
-    except:
-        return False
-
-    return value >= 80
-
-
-def calculate_lot(balance, entry, sl):
+def calculate_lot(balance, entry, stoploss):
 
     risk_money = balance * (RISK_PERCENT / 100)
 
-    stop_distance = abs(entry - sl)
+    distance = abs(entry - stoploss)
 
-    if stop_distance == 0:
-        return 0
+    if distance <= 0:
+        return 0.01
 
-    lot = risk_money / stop_distance
+    lot = risk_money / distance
+
+    if lot < 0.01:
+        lot = 0.01
 
     return round(lot, 2)
+
+
+def calculate_rr(entry, tp, sl):
+
+    reward = abs(tp - entry)
+    risk = abs(entry - sl)
+
+    if risk == 0:
+        return 0
+
+    return round(reward / risk, 2)
+
+
+def valid_trade(entry, tp1, sl):
+
+    rr = calculate_rr(entry, tp1, sl)
+
+    return rr >= 2
+
+
+def trade_info(signal):
+
+    entry = float(signal["price"])
+    sl = float(signal["sl"])
+    tp1 = float(signal["tp1"])
+
+    lot = calculate_lot(
+        CAPITAL,
+        entry,
+        sl
+    )
+
+    rr = calculate_rr(
+        entry,
+        tp1,
+        sl
+    )
+
+    return {
+
+        "lot": lot,
+
+        "capital": CAPITAL,
+
+        "risk": RISK_PERCENT,
+
+        "rr": rr
+
+    }
