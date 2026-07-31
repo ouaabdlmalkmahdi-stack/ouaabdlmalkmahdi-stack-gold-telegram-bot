@@ -31,9 +31,10 @@ def bot_loop():
 
                 if signal:
 
-    if not is_new_signal(symbol, signal["signal"]):continue
+                    if not is_new_signal(symbol, signal["signal"]):
+                        continue
 
-    message = f"""
+                    message = f"""
 🚨 <b>MEHDI GOLD SIGNALS PRO</b>
 
 ━━━━━━━━━━━━━━
@@ -59,21 +60,9 @@ def bot_loop():
 🤖 <b>Mehdi Gold AI</b>
 """
 
-
                     send_signal(message)
 
             except Exception as e:
                 print(e)
 
         time.sleep(300)
-
-if __name__ == "__main__":
-    
-    send_signal("✅ Bot Started Successfully")
-
-    Thread(target=bot_loop).start()
-
-    app.run(
-        host="0.0.0.0",
-        port=int(os.environ.get("PORT", 8080))
-    )
