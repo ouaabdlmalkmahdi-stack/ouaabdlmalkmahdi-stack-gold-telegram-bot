@@ -50,6 +50,7 @@ def analyze(data):
     if "volume" in df.columns:
         df["volume"] = df["volume"].astype(float)
 
+    # Indicators
     df["EMA_FAST"] = ema(df["close"], EMA_FAST)
     df["EMA_MEDIUM"] = ema(df["close"], EMA_MEDIUM)
     df["EMA_SLOW"] = ema(df["close"], EMA_SLOW)
@@ -85,7 +86,18 @@ def analyze(data):
     if pd.isna(adx_value):
         return None
 
-    confidence = 0
+    # ==========================
+    # FILTERS
+    # ==========================
+
+    if atr_value <= 0:
+        return None
+
+    if adx_value < ADX_MIN:
+        return None
+
+    if abs(price - ema_medium) < atr_value * 0.10:
+        return None
 
     trend_buy = (
         ema_fast > ema_medium
@@ -96,42 +108,30 @@ def analyze(data):
         ema_fast < ema_medium
         and ema_medium < ema_slow
     )
-        # ==========================
-    # CONFIDENCE SCORE
-    # ==========================
-
-    if adx_value >= ADX_MIN:
-        confidence += 20
-
-    if trend_buy or trend_sell:
-        confidence += 20
-
-    if abs(macd_value - macd_signal) > 0:
-        confidence += 20
 
     # ==========================
-    # BUY CONDITIONS
+    # BUY
     # ==========================
+
+    confidence = 0
 
     if trend_buy:
 
-        if BUY_RSI_MIN <= rsi_value <= BUY_RSI_MAX:
+        confidence += 20
 
+        if adx_value >= ADX_MIN:
+            confidence += 20
+
+        if BUY_RSI_MIN <= rsi_value <= BUY_RSI_MAX:
             confidence += 20
 
         if macd_value > macd_signal:
+            confidence += 20
 
+        if ema_fast > ema_medium:
             confidence += 20
 
         if confidence >= MIN_CONFIDENCE:
-
-            sl = price - (atr_value * SL_MULTIPLIER)
-
-            tp1 = price + (atr_value * TP1_MULTIPLIER)
-
-            tp2 = price + (atr_value * TP2_MULTIPLIER)
-
-            tp3 = price + (atr_value * TP3_MULTIPLIER)
 
             return {
 
@@ -139,30 +139,30 @@ def analyze(data):
 
                 "price": round(price, 2),
 
-                "tp1": round(tp1, 2),
+                "tp1": round(price + atr_value * TP1_MULTIPLIER, 2),
 
-                "tp2": round(tp2, 2),
+                "tp2": round(price + atr_value * TP2_MULTIPLIER, 2),
 
-                "tp3": round(tp3, 2),
+                "tp3": round(price + atr_value * TP3_MULTIPLIER, 2),
 
-                "sl": round(sl, 2),
+                "sl": round(price - atr_value * SL_MULTIPLIER, 2),
 
                 "confidence": f"{confidence}%"
 
             }
 
     # ==========================
-    # SELL CONDITIONS
+    # SELL
     # ==========================
+
+    confidence = 0
 
     if trend_sell:
 
-        confidence = 0
+        confidence += 20
 
         if adx_value >= ADX_MIN:
             confidence += 20
-
-        confidence += 20
 
         if SELL_RSI_MIN <= rsi_value <= SELL_RSI_MAX:
             confidence += 20
@@ -170,17 +170,10 @@ def analyze(data):
         if macd_value < macd_signal:
             confidence += 20
 
-        confidence += 20
+        if ema_fast < ema_medium:
+            confidence += 20
 
         if confidence >= MIN_CONFIDENCE:
-
-            sl = price + (atr_value * SL_MULTIPLIER)
-
-            tp1 = price - (atr_value * TP1_MULTIPLIER)
-
-            tp2 = price - (atr_value * TP2_MULTIPLIER)
-
-            tp3 = price - (atr_value * TP3_MULTIPLIER)
 
             return {
 
@@ -188,35 +181,16 @@ def analyze(data):
 
                 "price": round(price, 2),
 
-                "tp1": round(tp1, 2),
+                "tp1": round(price - atr_value * TP1_MULTIPLIER, 2),
 
-                "tp2": round(tp2, 2),
+                "tp2": round(price - atr_value * TP2_MULTIPLIER, 2),
 
-                "tp3": round(tp3, 2),
+                "tp3": round(price - atr_value * TP3_MULTIPLIER, 2),
 
-                "sl": round(sl, 2),
+                "sl": round(price + atr_value * SL_MULTIPLIER, 2),
 
                 "confidence": f"{confidence}%"
 
-            } 
-    # ==========================
-    # EXTRA FILTERS
-    # ==========================
-
-    # تجاهل السوق إذا كان ATR ضعيف جداً
-    if atr_value <= 0:
-        return None
-
-    # تجاهل السوق إذا كان ADX أقل من الحد الأدنى
-    if adx_value < ADX_MIN:
-        return None
-
-    # تجاهل إذا كان السعر قريب جداً من EMA50
-    if abs(price - ema_medium) < (atr_value * 0.10):
-        return None
-
-    # ==========================
-    # NO SIGNAL
-    # ==========================
+            }
 
     return None
