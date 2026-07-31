@@ -4,16 +4,17 @@ from indicators import ema, rsi, macd, atr
 
 def analyze(data):
 
-    if data is None or len(data) < 200:
+    if data is None:
         return None
 
     df = pd.DataFrame(data)
 
-    # تحويل القيم إلى float
-    df["open"] = df["open"].astype(float)
-    df["high"] = df["high"].astype(float)
-    df["low"] = df["low"].astype(float)
-    df["close"] = df["close"].astype(float)
+    if len(df) < 220:
+        return None
+
+    # Convert
+    for col in ["open", "high", "low", "close"]:
+        df[col] = df[col].astype(float)
 
     # Indicators
     df["EMA20"] = ema(df["close"], 20)
@@ -27,84 +28,92 @@ def analyze(data):
     df["ATR"] = atr(df)
 
     last = df.iloc[-1]
+    prev = df.iloc[-2]
+
+    # Trend
+    uptrend = (
+        last["EMA20"] > last["EMA50"] > last["EMA200"]
+    )
+
+    downtrend = (
+        last["EMA20"] < last["EMA50"] < last["EMA200"]
+    )
+
+    # RSI
+    buy_rsi = 50 <= last["RSI"] <= 68
+    sell_rsi = 32 <= last["RSI"] <= 50
+
+    # MACD Cross
+    buy_macd = (
+        prev["MACD"] < prev["MACD_SIGNAL"]
+        and last["MACD"] > last["MACD_SIGNAL"]
+    )
+
+    sell_macd = (
+        prev["MACD"] > prev["MACD_SIGNAL"]
+        and last["MACD"] < last["MACD_SIGNAL"]
+    )
 
     price = last["close"]
-    ema20 = last["EMA20"]
-    ema50 = last["EMA50"]
-    ema200 = last["EMA200"]
-
-    rsi_value = last["RSI"]
-
-    macd_value = last["MACD"]
-    macd_signal = last["MACD_SIGNAL"]
-
     atr_value = last["ATR"]
 
     if pd.isna(atr_value):
         return None
 
+    # Confidence
+    confidence = 60
+
+    if abs(last["EMA20"] - last["EMA50"]) > atr_value * 0.3:
+        confidence += 10
+
+    if abs(last["MACD"] - last["MACD_SIGNAL"]) > 0:
+        confidence += 10
+
+    if 55 <= last["RSI"] <= 62:
+        confidence += 10
+
+    confidence = min(confidence, 95)
+
     # BUY
-    if (
-        ema20 > ema50
-        and ema50 > ema200
-        and macd_value > macd_signal
-        and 50 <= rsi_value <= 68
-    ):
-
-        confidence = 70
-
-        if ema20 > ema50:
-            confidence += 10
-
-        if ema50 > ema200:
-            confidence += 10
-
-        if macd_value > macd_signal:
-            confidence += 5
-
-        if 55 <= rsi_value <= 65:
-            confidence += 5
+    if uptrend and buy_macd and buy_rsi:
 
         return {
+
             "signal": "BUY",
-            "price": f"{price:.2f}",
-            "tp1": f"{price + atr_value * 1.5:.2f}",
-            "tp2": f"{price + atr_value * 3:.2f}",
-            "tp3": f"{price + atr_value * 5:.2f}",
-            "sl": f"{price - atr_value * 1.5:.2f}",
+
+            "price": round(price,2),
+
+            "tp1": round(price + atr_value*1.5,2),
+
+            "tp2": round(price + atr_value*3,2),
+
+            "tp3": round(price + atr_value*5,2),
+
+            "sl": round(price - atr_value*1.5,2),
+
             "confidence": f"{confidence}%"
+
         }
 
     # SELL
-    if (
-        ema20 < ema50
-        and ema50 < ema200
-        and macd_value < macd_signal
-        and 32 <= rsi_value <= 50
-    ):
-
-        confidence = 70
-
-        if ema20 < ema50:
-            confidence += 10
-
-        if ema50 < ema200:
-            confidence += 10
-
-        if macd_value < macd_signal:
-            confidence += 5
-
-        if 35 <= rsi_value <= 45:
-            confidence += 5
+    if downtrend and sell_macd and sell_rsi:
 
         return {
+
             "signal": "SELL",
-            "price": f"{price:.2f}",
-            "tp1": f"{price - atr_value * 1.5:.2f}",
-            "tp2": f"{price - atr_value * 3:.2f}",
-            "tp3": f"{price - atr_value * 5:.2f}",
-            "sl": f"{price + atr_value * 1.5:.2f}",
+
+            "price": round(price,2),
+
+            "tp1": round(price - atr_value*1.5,2),
+
+            "tp2": round(price - atr_value*3,2),
+
+            "tp3": round(price - atr_value*5,2),
+
+            "sl": round(price + atr_value*1.5,2),
+
             "confidence": f"{confidence}%"
+
         }
 
     return None
