@@ -1,3 +1,4 @@
+from memory import is_new_signal 
 import os
 import time
 from flask import Flask
@@ -29,25 +30,38 @@ def bot_loop():
                 signal = analyze(data)
 
                 if signal:
-                    message = f"""
-🚀 GOLD SIGNAL
+                    if signal:
 
-💰 Symbol: {symbol}
+    if not is_new_signal(symbol, signal["signal"]):
+        continue
 
-📊 Signal: {signal['signal']}
+    message = f"""
+🚨 <b>MEHDI GOLD SIGNALS PRO</b>
 
-💵 Entry: {signal['price']}
+━━━━━━━━━━━━━━
 
-🎯 TP1: {signal['tp1']}
+💰 <b>PAIR</b> : {symbol}
 
-🎯 TP2: {signal['tp2']}
+📈 <b>SIGNAL</b> : {signal['signal']}
 
-🛑 SL: {signal['sl']}
+💵 <b>ENTRY</b> : {signal['price']}
 
-🔥 Confidence: {signal['confidence']}
+🎯 <b>TP1</b> : {signal['tp1']}
 
-🤖 AI Trading Bot
+🎯 <b>TP2</b> : {signal['tp2']}
+
+🎯 <b>TP3</b> : {signal['tp3']}
+
+🛑 <b>STOP LOSS</b> : {signal['sl']}
+
+📊 <b>CONFIDENCE</b> : {signal['confidence']}
+
+⚠️ <b>Risk</b> : 1% per trade
+
+🤖 <b>Mehdi Gold AI</b>
 """
+
+    send_signal(message)
 
                     send_signal(message)
 
