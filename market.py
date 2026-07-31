@@ -1,28 +1,49 @@
 import requests
-from config import API_KEY
+import time
+
+from config import API_KEY, TIMEFRAME
 
 BASE_URL = "https://api.twelvedata.com/time_series"
 
 
-def get_data(symbol="XAU/USD", interval="5min", outputsize=100):
+def get_data(symbol):
+
     url = (
         f"{BASE_URL}"
         f"?symbol={symbol}"
-        f"&interval={interval}"
-        f"&outputsize={outputsize}"
+        f"&interval={TIMEFRAME}"
+        f"&outputsize=250"
         f"&apikey={API_KEY}"
     )
 
-    try:
-        response = requests.get(url, timeout=15)
-        data = response.json()
+    for attempt in range(3):
 
-        if "values" not in data:
-            print("API Error:", data)
-            return None
+        try:
 
-        return data["values"]
+            response = requests.get(url, timeout=15)
 
-    except Exception as e:
-        print("Error:", e)
-        return None
+            if response.status_code != 200:
+                print(f"HTTP Error: {response.status_code}")
+                time.sleep(2)
+                continue
+
+            data = response.json()
+
+            if "values" not in data:
+
+                print("API Error:", data)
+                time.sleep(2)
+                continue
+
+            values = data["values"]
+
+            values.reverse()
+
+            return values
+
+        except Exception as e:
+
+            print("Market Error:", e)
+            time.sleep(2)
+
+    return None
