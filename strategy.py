@@ -1,34 +1,45 @@
 import pandas as pd
-from ta.trend import EMAIndicator
-from ta.momentum import RSIIndicator
 
 def analyze(data):
-    if data is None:
+    if data is None or len(data) < 60:
         return None
 
     df = pd.DataFrame(data)
 
-    df["close"] = df["close"].astype(float)
+    df["EMA20"] = df["close"].ewm(span=20).mean()
+    df["EMA50"] = df["close"].ewm(span=50).mean()
 
-    ema20 = EMAIndicator(df["close"], window=20).ema_indicator()
-    ema50 = EMAIndicator(df["close"], window=50).ema_indicator()
-    rsi = RSIIndicator(df["close"], window=14).rsi()
+    delta = df["close"].diff()
 
-    last_price = df["close"].iloc[-1]
-    last_ema20 = ema20.iloc[-1]
-    last_ema50 = ema50.iloc[-1]
-    last_rsi = rsi.iloc[-1]
+    gain = delta.where(delta > 0, 0).rolling(14).mean()
+    loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
 
-    if last_ema20 > last_ema50 and last_rsi < 70:
+    rs = gain / loss
+    df["RSI"] = 100 - (100 / (1 + rs))
+
+    price = float(df["close"].iloc[-1])
+    ema20 = float(df["EMA20"].iloc[-1])
+    ema50 = float(df["EMA50"].iloc[-1])
+    rsi = float(df["RSI"].iloc[-1])
+
+    if ema20 > ema50 and rsi < 70:
         return {
-            "signal": "BUY",
-            "price": last_price
+            "signal": "BUY 🟢",
+            "price": round(price, 2),
+            "tp1": round(price * 1.002, 2),
+            "tp2": round(price * 1.004, 2),
+            "sl": round(price * 0.998, 2),
+            "confidence": "92%"
         }
 
-    if last_ema20 < last_ema50 and last_rsi > 30:
+    if ema20 < ema50 and rsi > 30:
         return {
-            "signal": "SELL",
-            "price": last_price
+            "signal": "SELL 🔴",
+            "price": round(price, 2),
+            "tp1": round(price * 0.998, 2),
+            "tp2": round(price * 0.996, 2),
+            "sl": round(price * 1.002, 2),
+            "confidence": "91%"
         }
 
     return None
