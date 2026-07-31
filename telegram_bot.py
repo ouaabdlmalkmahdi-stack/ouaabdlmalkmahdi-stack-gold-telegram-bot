@@ -1,38 +1,23 @@
 import requests
-
 from config import BOT_TOKEN, CHAT_ID
+
+
+BASE_URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 
 
 def send_signal(message):
 
-    url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-
-    payload = {
-
-        "chat_id": CHAT_ID,
-
-        "text": message,
-
-        "parse_mode": "HTML",
-
-        "disable_web_page_preview": True
-
-    }
-
     try:
 
-        r = requests.post(
-            url,
-            json=payload,
-            timeout=10
+        requests.post(
+            BASE_URL,
+            data={
+                "chat_id": CHAT_ID,
+                "text": message,
+                "parse_mode": "HTML"
+            },
+            timeout=15
         )
 
-        print("Telegram:", r.status_code)
-
-        return True
-
     except Exception as e:
-
         print("Telegram Error:", e)
-
-        return False
