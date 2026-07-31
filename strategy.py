@@ -1,45 +1,64 @@
 import pandas as pd
+from indicators import ema, rsi, macd, atr
 
 def analyze(data):
-    if data is None or len(data) < 60:
+
+    if data is None or len(data) < 100:
         return None
 
     df = pd.DataFrame(data)
 
-    df["EMA20"] = df["close"].ewm(span=20).mean()
-    df["EMA50"] = df["close"].ewm(span=50).mean()
+    df["EMA20"] = ema(df["close"], 20)
+    df["EMA50"] = ema(df["close"], 50)
 
-    delta = df["close"].diff()
+    df["RSI"] = rsi(df["close"])
 
-    gain = delta.where(delta > 0, 0).rolling(14).mean()
-    loss = (-delta.where(delta < 0, 0)).rolling(14).mean()
+    df["MACD"], df["MACD_SIGNAL"] = macd(df["close"])
 
-    rs = gain / loss
-    df["RSI"] = 100 - (100 / (1 + rs))
+    df["ATR"] = atr(df)
 
-    price = float(df["close"].iloc[-1])
-    ema20 = float(df["EMA20"].iloc[-1])
-    ema50 = float(df["EMA50"].iloc[-1])
-    rsi = float(df["RSI"].iloc[-1])
+    last = df.iloc[-1]
 
-    if ema20 > ema50 and rsi < 70:
+    price = float(last["close"])
+    ema20 = float(last["EMA20"])
+    ema50 = float(last["EMA50"])
+    rsi_value = float(last["RSI"])
+    macd_value = float(last["MACD"])
+    signal_value = float(last["MACD_SIGNAL"])
+    atr_value = float(last["ATR"])
+
+    # BUY
+    if (
+        ema20 > ema50
+        and macd_value > signal_value
+        and 45 < rsi_value < 70
+    ):
+
         return {
-            "signal": "BUY 🟢",
-            "price": round(price, 2),
-            "tp1": round(price * 1.002, 2),
-            "tp2": round(price * 1.004, 2),
-            "sl": round(price * 0.998, 2),
-            "confidence": "92%"
+            "signal": "BUY",
+            "price": round(price,2),
+            "tp1": round(price + atr_value*1.5,2),
+            "tp2": round(price + atr_value*3,2),
+            "tp3": round(price + atr_value*5,2),
+            "sl": round(price - atr_value*1.5,2),
+            "confidence": "High"
         }
 
-    if ema20 < ema50 and rsi > 30:
+    # SELL
+    if (
+        ema20 < ema50
+        and macd_value < signal_value
+        and 30 < rsi_value < 55
+    ):
+
         return {
-            "signal": "SELL 🔴",
-            "price": round(price, 2),
-            "tp1": round(price * 0.998, 2),
-            "tp2": round(price * 0.996, 2),
-            "sl": round(price * 1.002, 2),
-            "confidence": "91%"
+            "signal": "SELL",
+            "price": round(price,2),
+            "tp1": round(price - atr_value*1.5,2),
+            "tp2": round(price - atr_value*3,2),
+            "tp3": round(price - atr_value*5,2),
+            "sl": round(price + atr_value*1.5,2),
+            "confidence": "High"
         }
 
     return None
