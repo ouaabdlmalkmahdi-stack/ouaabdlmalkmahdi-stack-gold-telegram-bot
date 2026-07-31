@@ -1,6 +1,7 @@
 last_signals = {}
 
 def is_new_signal(symbol, signal):
+
     global last_signals
 
     if symbol not in last_signals:
