@@ -1,16 +1,31 @@
-from config import CAPITAL, RISK_PERCENT
+from config import (
+    ACCOUNT_BALANCE,
+    RISK_PERCENT,
+    RISK_REWARD
+)
 
 
-def calculate_lot(balance, entry, stoploss):
+# =====================================================
+# Pip Value (Gold)
+# =====================================================
 
-    risk_money = balance * (RISK_PERCENT / 100)
+PIP_VALUE = 100
 
-    distance = abs(entry - stoploss)
+
+# =====================================================
+# Lot Calculator
+# =====================================================
+
+def calculate_lot(entry, stop_loss):
+
+    risk_money = ACCOUNT_BALANCE * (RISK_PERCENT / 100)
+
+    distance = abs(entry - stop_loss)
 
     if distance <= 0:
         return 0.01
 
-    lot = risk_money / distance
+    lot = risk_money / (distance * PIP_VALUE)
 
     if lot < 0.01:
         lot = 0.01
@@ -18,10 +33,15 @@ def calculate_lot(balance, entry, stoploss):
     return round(lot, 2)
 
 
-def calculate_rr(entry, tp, sl):
+# =====================================================
+# Risk Reward
+# =====================================================
 
-    reward = abs(tp - entry)
-    risk = abs(entry - sl)
+def calculate_rr(entry, stop_loss, take_profit):
+
+    risk = abs(entry - stop_loss)
+
+    reward = abs(take_profit - entry)
 
     if risk == 0:
         return 0
@@ -29,38 +49,27 @@ def calculate_rr(entry, tp, sl):
     return round(reward / risk, 2)
 
 
-def valid_trade(entry, tp1, sl):
-
-    rr = calculate_rr(entry, tp1, sl)
-
-    return rr >= 2
-
+# =====================================================
+# Trade Information
+# =====================================================
 
 def trade_info(signal):
 
     entry = float(signal["price"])
     sl = float(signal["sl"])
-    tp1 = float(signal["tp1"])
+    tp = float(signal["tp3"])
 
-    lot = calculate_lot(
-        CAPITAL,
-        entry,
-        sl
-    )
+    lot = calculate_lot(entry, sl)
 
-    rr = calculate_rr(
-        entry,
-        tp1,
-        sl
-    )
+    rr = calculate_rr(entry, sl, tp)
 
     return {
 
-        "lot": lot,
-
-        "capital": CAPITAL,
+        "capital": ACCOUNT_BALANCE,
 
         "risk": RISK_PERCENT,
+
+        "lot": lot,
 
         "rr": rr
 
