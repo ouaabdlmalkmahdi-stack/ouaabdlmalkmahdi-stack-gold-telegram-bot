@@ -8,50 +8,64 @@ BASE_URL = "https://api.twelvedata.com/time_series"
 
 def get_data(symbol):
 
-    params = {
-        "symbol": symbol,
-        "interval": TIMEFRAME,
-        "outputsize": 300,
-        "apikey": API_KEY
-    }
+    url = (
+        f"{BASE_URL}"
+        f"?symbol={symbol}"
+        f"&interval={TIMEFRAME}"
+        f"&outputsize=300"
+        f"&apikey={API_KEY}"
+    )
 
     for attempt in range(3):
 
         try:
 
             response = requests.get(
-                BASE_URL,
-                params=params,
-                timeout=15
+                url,
+                timeout=20
             )
 
-            response.raise_for_status()
+            if response.status_code != 200:
+                print("HTTP ERROR", response.status_code)
+                time.sleep(2)
+                continue
 
             data = response.json()
 
             if "values" not in data:
-
-                print(f"{symbol} API Error:", data)
-
+                print("API ERROR:", data)
                 time.sleep(2)
-
                 continue
 
-            values = data["values"]
+            candles = data["values"]
 
-            values.reverse()
+            candles.reverse()
 
-            return values
+            clean = []
 
-        except requests.exceptions.RequestException as e:
+            for candle in candles:
 
-            print(f"{symbol} Request Error:", e)
+                clean.append({
 
-            time.sleep(2)
+                    "datetime": candle["datetime"],
+
+                    "open": float(candle["open"]),
+
+                    "high": float(candle["high"]),
+
+                    "low": float(candle["low"]),
+
+                    "close": float(candle["close"]),
+
+                    "volume": float(candle.get("volume", 0))
+
+                })
+
+            return clean
 
         except Exception as e:
 
-            print(f"{symbol} Unknown Error:", e)
+            print("Market Error:", e)
 
             time.sleep(2)
 
