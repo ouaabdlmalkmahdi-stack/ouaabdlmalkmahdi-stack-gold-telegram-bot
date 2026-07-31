@@ -1,15 +1,18 @@
 import pandas as pd
 from indicators import ema, rsi, macd, atr
 
+
 def analyze(data):
 
-    if data is None or len(data) < 100:
+    if data is None or len(data) < 200:
         return None
 
     df = pd.DataFrame(data)
 
+    # Indicators
     df["EMA20"] = ema(df["close"], 20)
     df["EMA50"] = ema(df["close"], 50)
+    df["EMA200"] = ema(df["close"], 200)
 
     df["RSI"] = rsi(df["close"])
 
@@ -20,45 +23,105 @@ def analyze(data):
     last = df.iloc[-1]
 
     price = float(last["close"])
+
     ema20 = float(last["EMA20"])
     ema50 = float(last["EMA50"])
+    ema200 = float(last["EMA200"])
+
     rsi_value = float(last["RSI"])
+
     macd_value = float(last["MACD"])
-    signal_value = float(last["MACD_SIGNAL"])
+    macd_signal = float(last["MACD_SIGNAL"])
+
     atr_value = float(last["ATR"])
 
+    if atr_value <= 0:
+        return None
+
+    # ===========================
     # BUY
+    # ===========================
+
     if (
         ema20 > ema50
-        and macd_value > signal_value
-        and 45 < rsi_value < 70
+        and ema50 > ema200
+        and macd_value > macd_signal
+        and 50 <= rsi_value <= 68
     ):
 
+        confidence = 70
+
+        if ema20 > ema50:
+            confidence += 10
+
+        if ema50 > ema200:
+            confidence += 10
+
+        if macd_value > macd_signal:
+            confidence += 5
+
+        if 55 <= rsi_value <= 65:
+            confidence += 5
+
         return {
+
             "signal": "BUY",
-            "price": round(price,2),
-            "tp1": round(price + atr_value*1.5,2),
-            "tp2": round(price + atr_value*3,2),
-            "tp3": round(price + atr_value*5,2),
-            "sl": round(price - atr_value*1.5,2),
-            "confidence": "High"
+
+            "price": f"{price:.2f}",
+
+            "tp1": f"{price + atr_value*1.5:.2f}",
+
+            "tp2": f"{price + atr_value*3:.2f}",
+
+            "tp3": f"{price + atr_value*5:.2f}",
+
+            "sl": f"{price - atr_value*1.5:.2f}",
+
+            "confidence": f"{confidence}%"
+
         }
 
+    # ===========================
     # SELL
+    # ===========================
+
     if (
         ema20 < ema50
-        and macd_value < signal_value
-        and 30 < rsi_value < 55
+        and ema50 < ema200
+        and macd_value < macd_signal
+        and 32 <= rsi_value <= 50
     ):
 
+        confidence = 70
+
+        if ema20 < ema50:
+            confidence += 10
+
+        if ema50 < ema200:
+            confidence += 10
+
+        if macd_value < macd_signal:
+            confidence += 5
+
+        if 35 <= rsi_value <= 45:
+            confidence += 5
+
         return {
+
             "signal": "SELL",
-            "price": round(price,2),
-            "tp1": round(price - atr_value*1.5,2),
-            "tp2": round(price - atr_value*3,2),
-            "tp3": round(price - atr_value*5,2),
-            "sl": round(price + atr_value*1.5,2),
-            "confidence": "High"
+
+            "price": f"{price:.2f}",
+
+            "tp1": f"{price - atr_value*1.5:.2f}",
+
+            "tp2": f"{price - atr_value*3:.2f}",
+
+            "tp3": f"{price - atr_value*5:.2f}",
+
+            "sl": f"{price + atr_value*1.5:.2f}",
+
+            "confidence": f"{confidence}%"
+
         }
 
     return None
