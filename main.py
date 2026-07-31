@@ -49,6 +49,7 @@ def bot_loop():
         time.sleep(300)
 
 if __name__ == "__main__":
+   send_signal("✅ Bot Started Successfully")
     Thread(target=bot_loop).start()
 
     app.run(
