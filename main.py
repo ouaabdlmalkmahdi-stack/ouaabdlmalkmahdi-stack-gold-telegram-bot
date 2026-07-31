@@ -1,4 +1,7 @@
 import os
+if not os.path.exists("started.txt"):
+    send_signal("✅ Bot Started Successfully")
+    open("started.txt", "w").close()
 import time
 from threading import Thread
 from flask import Flask
