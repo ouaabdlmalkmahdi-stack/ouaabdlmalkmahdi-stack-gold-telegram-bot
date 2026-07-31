@@ -31,23 +31,32 @@ def bot_loop():
 
             try:
 
+                print(f"Checking {symbol}...")
+
                 data = get_data(symbol)
 
                 if data is None:
+                    print(f"{symbol}: No Data")
                     continue
 
                 signal = analyze(data)
 
                 if signal is None:
+                    print(f"{symbol}: No Signal")
                     continue
 
-                if not is_new_signal(symbol, signal["signal"]):
+                if not is_new_signal(
+                    symbol,
+                    signal["signal"],
+                    signal["price"]
+                ):
+                    print(f"{symbol}: Duplicate Signal")
                     continue
 
                 message = f"""
 🚨 <b>MEHDI GOLD SIGNALS PRO</b>
 
-━━━━━━━━━━━━━━━━━━━━
+━━━━━━━━━━━━━━━━━━━━━━
 
 💰 <b>PAIR:</b> {symbol}
 
@@ -72,17 +81,18 @@ def bot_loop():
 
                 send_signal(message)
 
+                print(f"{symbol}: Signal Sent")
+
             except Exception as e:
-                print("ERROR:", e)
+
+                print(f"{symbol}: ERROR -> {e}")
 
         time.sleep(300)
 
 
 if __name__ == "__main__":
 
-    if not os.path.exists("started.txt"):
-        send_signal("✅ Bot Started Successfully")
-        open("started.txt", "w").close()
+    print("MEHDI GOLD AI Started")
 
     Thread(target=bot_loop, daemon=True).start()
 
