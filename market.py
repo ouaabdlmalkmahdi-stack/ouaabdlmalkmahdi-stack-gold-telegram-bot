@@ -1,4 +1,5 @@
 import requests
+import pandas as pd
 import time
 
 from config import API_KEY, TIMEFRAME
@@ -6,12 +7,12 @@ from config import API_KEY, TIMEFRAME
 BASE_URL = "https://api.twelvedata.com/time_series"
 
 
-def get_data(symbol):
+def get_data(symbol, timeframe=TIMEFRAME):
 
     url = (
         f"{BASE_URL}"
         f"?symbol={symbol}"
-        f"&interval={TIMEFRAME}"
+        f"&interval={timeframe}"
         f"&outputsize=300"
         f"&apikey={API_KEY}"
     )
@@ -20,52 +21,54 @@ def get_data(symbol):
 
         try:
 
-            response = requests.get(
-                url,
-                timeout=20
-            )
+            response = requests.get(url, timeout=15)
 
             if response.status_code != 200:
-                print("HTTP ERROR", response.status_code)
+                print(f"HTTP ERROR : {response.status_code}")
                 time.sleep(2)
                 continue
 
             data = response.json()
 
             if "values" not in data:
-                print("API ERROR:", data)
+                print("API ERROR :", data)
                 time.sleep(2)
                 continue
 
-            candles = data["values"]
+            df = pd.DataFrame(data["values"])
 
-            candles.reverse()
+            df = df.rename(
+                columns={
+                    "datetime": "time"
+                }
+            )
 
-            clean = []
+            df = df.iloc[::-1].reset_index(drop=True)
 
-            for candle in candles:
+            numeric = [
+                "open",
+                "high",
+                "low",
+                "close",
+                "volume"
+            ]
 
-                clean.append({
+            for col in numeric:
 
-                    "datetime": candle["datetime"],
+                if col in df.columns:
 
-                    "open": float(candle["open"]),
+                    df[col] = pd.to_numeric(
+                        df[col],
+                        errors="coerce"
+                    )
 
-                    "high": float(candle["high"]),
+            df = df.dropna()
 
-                    "low": float(candle["low"]),
-
-                    "close": float(candle["close"]),
-
-                    "volume": float(candle.get("volume", 0))
-
-                })
-
-            return clean
+            return df
 
         except Exception as e:
 
-            print("Market Error:", e)
+            print("MARKET ERROR :", e)
 
             time.sleep(2)
 
