@@ -15,6 +15,16 @@ def home():
     return "Gold Telegram Bot is Running!"
 
 def bot_loop():
+    if __name__ == "__main__":
+
+    send_signal("✅ Bot Started Successfully")
+
+    Thread(target=bot_loop).start()
+
+    app.run(
+        host="0.0.0.0",
+        port=int(os.environ.get("PORT", 8080))
+    )
     symbols = [
         "XAU/USD",
         "BTC/USD",
