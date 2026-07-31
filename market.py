@@ -8,31 +8,33 @@ BASE_URL = "https://api.twelvedata.com/time_series"
 
 def get_data(symbol):
 
-    url = (
-        f"{BASE_URL}"
-        f"?symbol={symbol}"
-        f"&interval={TIMEFRAME}"
-        f"&outputsize=250"
-        f"&apikey={API_KEY}"
-    )
+    params = {
+        "symbol": symbol,
+        "interval": TIMEFRAME,
+        "outputsize": 300,
+        "apikey": API_KEY
+    }
 
     for attempt in range(3):
 
         try:
 
-            response = requests.get(url, timeout=15)
+            response = requests.get(
+                BASE_URL,
+                params=params,
+                timeout=15
+            )
 
-            if response.status_code != 200:
-                print(f"HTTP Error: {response.status_code}")
-                time.sleep(2)
-                continue
+            response.raise_for_status()
 
             data = response.json()
 
             if "values" not in data:
 
-                print("API Error:", data)
+                print(f"{symbol} API Error:", data)
+
                 time.sleep(2)
+
                 continue
 
             values = data["values"]
@@ -41,9 +43,16 @@ def get_data(symbol):
 
             return values
 
+        except requests.exceptions.RequestException as e:
+
+            print(f"{symbol} Request Error:", e)
+
+            time.sleep(2)
+
         except Exception as e:
 
-            print("Market Error:", e)
+            print(f"{symbol} Unknown Error:", e)
+
             time.sleep(2)
 
     return None
