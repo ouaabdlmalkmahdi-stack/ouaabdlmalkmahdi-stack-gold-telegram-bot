@@ -1,29 +1,114 @@
-wins = 0
-losses = 0
+import csv
+import os
+from datetime import datetime
 
-def add_win():
-    global wins
-    wins += 1
+LOG_FILE = "trades.csv"
 
-def add_loss():
-    global losses
-    losses += 1
 
-def get_report():
+# =====================================================
+# LOAD TRADES
+# =====================================================
 
-    total = wins + losses
+def load_trades():
 
-    if total == 0:
-        rate = 0
-    else:
-        rate = round((wins / total) * 100, 2)
+    if not os.path.exists(LOG_FILE):
+        return []
 
-    return f"""
-📊 DAILY REPORT
+    with open(LOG_FILE, "r", encoding="utf-8") as file:
 
-✅ Wins : {wins}
+        reader = csv.DictReader(file)
 
-❌ Losses : {losses}
+        return list(reader)
 
-📈 Win Rate : {rate}%
+
+# =====================================================
+# TODAY TRADES
+# =====================================================
+
+def today_trades():
+
+    trades = load_trades()
+
+    today = datetime.now().strftime("%Y-%m-%d")
+
+    result = []
+
+    for trade in trades:
+
+        if trade["Date"].startswith(today):
+
+            result.append(trade)
+
+    return result
+
+
+# =====================================================
+# BUY COUNT
+# =====================================================
+
+def buy_count():
+
+    trades = today_trades()
+
+    return sum(
+
+        1
+
+        for t in trades
+
+        if t["Signal"] == "BUY"
+
+    )
+
+
+# =====================================================
+# SELL COUNT
+# =====================================================
+
+def sell_count():
+
+    trades = today_trades()
+
+    return sum(
+
+        1
+
+        for t in trades
+
+        if t["Signal"] == "SELL"
+
+    )
+
+
+# =====================================================
+# TOTAL
+# =====================================================
+
+def total_today():
+
+    return len(today_trades())
+
+
+# =====================================================
+# REPORT
+# =====================================================
+
+def daily_report():
+
+    report = f"""
+📊 MEHDI GOLD AI PRO
+
+━━━━━━━━━━━━━━━━━━━━━━
+
+📅 Date : {datetime.now().strftime("%Y-%m-%d")}
+
+📈 BUY : {buy_count()}
+
+📉 SELL : {sell_count()}
+
+📦 TOTAL : {total_today()}
+
+━━━━━━━━━━━━━━━━━━━━━━
 """
+
+    return report
