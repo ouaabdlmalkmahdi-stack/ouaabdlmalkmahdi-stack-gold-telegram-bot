@@ -5,14 +5,18 @@ from config import (
     LOT_START,
     LOT_STEP,
     PROFIT_TO_UPGRADE,
-    SL_POINTS
+    SL_POINTS,
+    TP1_POINTS,
+    TP2_POINTS,
+    TP3_POINTS,
+    DAILY_TARGET_USD,
 )
 
 
 # =====================================================
-# Pip Value (Gold)
+# Gold Pip Value
 # 1 lot = 100 oz | $1 price move = $100 per lot
-# 0.01 lot = 1 oz | $1 price move = $1 per 0.01 lot
+# 0.01 lot = 1 oz | $1 price move = $1
 # =====================================================
 
 PIP_VALUE = 100  # $1 move = $100 per 1.00 lot
@@ -22,28 +26,22 @@ PIP_VALUE = 100  # $1 move = $100 per 1.00 lot
 # LOT PROGRESSION SYSTEM
 # =====================================================
 
-# Tier 1: $0   profit  → 0.01 lot
-# Tier 2: $100 profit  → 0.02 lot
-# Tier 3: $200 profit  → 0.03 lot
-# Tier 4: $300 profit  → 0.04 lot
-# etc...
+# Tier 1: $0   profit  → 0.01 lot ($1/point)
+# Tier 2: $50  profit  → 0.02 lot ($2/point)
+# Tier 3: $100 profit → 0.03 lot ($3/point)
+# Tier 4: $150 profit → 0.04 lot ($4/point)
+# Tier 5: $200 profit → 0.05 lot ($5/point)
 
 def get_lot_by_profit(total_profit):
-    """
-    كيرجع اللوت المناسب حسب الربح الإجمالي
-    كل $100 ربح = +0.01 lot
-    """
+    """كيرجع اللوت حسب الربح الإجمالي - كل $50 = +0.01"""
     tier = int(total_profit / PROFIT_TO_UPGRADE)
     lot = LOT_START + (tier * LOT_STEP)
-
-    # حد أقصى 0.10 lot للأمان
-    lot = min(lot, 0.10)
-
+    lot = min(lot, 0.10)  # حد أقصى 0.10
     return round(lot, 2)
 
 
 def get_tier_info(total_profit):
-    """كيرجع معلومات الـ tier الحالي"""
+    """معلومات الـ tier"""
     tier = int(total_profit / PROFIT_TO_UPGRADE)
     current_lot = LOT_START + (tier * LOT_STEP)
     next_profit = (tier + 1) * PROFIT_TO_UPGRADE
@@ -55,6 +53,7 @@ def get_tier_info(total_profit):
         "next_lot": round(current_lot + LOT_STEP, 2),
         "profit_to_next_tier": round(profit_needed, 2),
         "total_profit": total_profit,
+        "dollar_per_point": current_lot * 100,  # $/point
     }
 
 
@@ -63,16 +62,9 @@ def get_tier_info(total_profit):
 # =====================================================
 
 def calculate_lot(entry, stop_loss, total_profit=0):
-    """
-    كيحسب اللوت بناءً على:
-    1. نظام التصعيد (profit-based)
-    2. حدود الأمان (risk %)
-    """
-
-    # 1. اللوت حسب نظام التصعيد
+    """كيحسب اللوت: نظام التصعيد + حدود الأمان"""
     progression_lot = get_lot_by_profit(total_profit)
 
-    # 2. اللوت حسب المخاطرة (2% من رأس المال)
     risk_money = ACCOUNT_BALANCE * (RISK_PERCENT / 100)
     distance = abs(entry - stop_loss)
 
@@ -82,9 +74,8 @@ def calculate_lot(entry, stop_loss, total_profit=0):
     else:
         risk_lot = 0.01
 
-    # 3. خد الأصغر (الأمان أولاً)
-    lot = min(progression_lot, risk_lot)
-    lot = max(lot, 0.01)  # أدنى حد 0.01
+    lot = progression_lot  # نظام التصعيد يحكم على رأس المال الصغير
+    lot = max(lot, 0.01)
 
     return round(lot, 2)
 
@@ -102,33 +93,53 @@ def calculate_rr(entry, stop_loss, take_profit):
 
 
 # =====================================================
-# TRADE INFORMATION
+# TRADE INFORMATION - FULL DETAILS
 # =====================================================
 
 def trade_info(signal, total_profit=0):
     entry = float(signal["price"])
     sl = float(signal["sl"])
-    tp = float(signal["tp3"])
+    tp3 = float(signal["tp3"])
 
     lot = calculate_lot(entry, sl, total_profit)
-    rr = calculate_rr(entry, sl, tp)
+    rr = calculate_rr(entry, sl, tp3)
 
-    # معلومات التصعيد
     tier = get_tier_info(total_profit)
 
-    # حساب الربح المتوقع
-    sl_money = lot * PIP_VALUE * abs(entry - sl)
-    tp3_money = lot * PIP_VALUE * abs(tp - entry)
+    # $/point with current lot
+    dollar_per_point = lot * 100  # 0.01 lot = $1/point
+
+    # P&L in USD for each TP level
+    sl_money = SL_POINTS * dollar_per_point
+    tp1_money = TP1_POINTS * dollar_per_point
+    tp2_money = TP2_POINTS * dollar_per_point
+    tp3_money = TP3_POINTS * dollar_per_point
+
+    # P&L in MAD (1 USD ≈ 10 MAD)
+    mad_rate = 10
 
     return {
         "capital": ACCOUNT_BALANCE,
         "risk": RISK_PERCENT,
         "lot": lot,
         "rr": rr,
+        "dollar_per_point": dollar_per_point,
+        # USD
         "sl_money": round(sl_money, 2),
+        "tp1_money": round(tp1_money, 2),
+        "tp2_money": round(tp2_money, 2),
         "tp3_money": round(tp3_money, 2),
+        # MAD
+        "sl_mad": round(sl_money * mad_rate, 0),
+        "tp1_mad": round(tp1_money * mad_rate, 0),
+        "tp2_mad": round(tp2_money * mad_rate, 0),
+        "tp3_mad": round(tp3_money * mad_rate, 0),
+        # Tier
         "tier": tier["tier"],
         "next_lot": tier["next_lot"],
         "profit_to_next": tier["profit_to_next_tier"],
         "total_profit": total_profit,
+        # Daily target
+        "daily_target": DAILY_TARGET_USD,
+        "trades_for_target": DAILY_TARGET_USD / tp3_money if tp3_money > 0 else 0,
     }

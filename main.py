@@ -2,7 +2,7 @@ import os
 import time
 import json
 from threading import Thread
-from datetime import datetime
+from datetime import datetime, date
 from flask import Flask
 
 from config import (
@@ -14,8 +14,9 @@ from config import (
     CONFIRM_TIMEFRAME,
     SL_POINTS, TP1_POINTS, TP2_POINTS, TP3_POINTS,
     LOT_START, PROFIT_TO_UPGRADE,
+    DAILY_TARGET_USD,
+    ACCOUNT_BALANCE,
 )
-
 from market import get_data
 from strategy import analyze, check_exit, format_close_signal
 from telegram_bot import send_signal
@@ -26,15 +27,16 @@ from logger import save_trade, total_trades
 app = Flask(__name__)
 
 # =====================================================
-# ACTIVE TRADE TRACKER
+# STATE
 # =====================================================
 
 active_trade = None
 last_signal_time = None
 time_warning_sent = False
-
-# تتبع الربح الإجمالي
 total_profit = 0.0
+daily_profit = 0.0
+current_day = None
+
 
 @app.route("/")
 def home():
@@ -42,17 +44,30 @@ def home():
 
 
 # =====================================================
-# CHECK AND CLOSE ACTIVE TRADE
+# P&L CONVERTER
+# =====================================================
+
+def pnl_to_money(pnl_points, lot):
+    """نقاط → فلوس: 0.01 lot = $1/point"""
+    return pnl_points * lot * 100
+
+
+def money_to_mad(usd):
+    """دولار → درهم (1 USD ≈ 10 MAD)"""
+    return usd * 10
+
+
+# =====================================================
+# CHECK ACTIVE TRADE
 # =====================================================
 
 def check_active_trade():
-    global active_trade, last_signal_time, time_warning_sent, total_profit
+    global active_trade, last_signal_time, time_warning_sent, total_profit, daily_profit
 
     if active_trade is None:
         return
 
     symbol = SYMBOLS[0]
-
     df5 = get_data(symbol, "5min")
     df15 = get_data(symbol, CONFIRM_TIMEFRAME)
 
@@ -65,29 +80,56 @@ def check_active_trade():
 
     if remaining <= 5 and remaining > 0 and not time_warning_sent:
         time_warning_sent = True
+
+        current_pnl = 0
+        try:
+            current_price = float(df5["close"].iloc[-1])
+            if active_trade["signal"] == "BUY":
+                current_pnl = current_price - active_trade["entry_price"]
+            else:
+                current_pnl = active_trade["entry_price"] - current_price
+        except:
+            pass
+
+        lot = active_trade.get("lot", LOT_START)
+        current_usd = pnl_to_money(current_pnl, lot)
+        current_mad = money_to_mad(current_usd)
+
+        pnl_sign = "+" if current_pnl >= 0 else ""
+        usd_sign = "+" if current_usd >= 0 else ""
+        mad_sign = "+" if current_mad >= 0 else ""
+
         warning_msg = f"""
-⚠️ <b>PRE-CLOSE WARNING</b>
+⚠️ <b>PRE-CLOSE WARNING - 5 MIN</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📈 <b>Active Trade</b> : {active_trade['signal']}
+📈 <b>Trade</b> : {active_trade['signal']}
 
 💵 <b>Entry</b> : {active_trade['entry_price']}
 
-⏱️ <b>Elapsed</b> : {elapsed:.0f} minutes
+⏱️ <b>Elapsed</b> : {elapsed:.0f} min
 
-⏳ <b>Remaining</b> : {remaining:.0f} minutes
+⏳ <b>Remaining</b> : {remaining:.0f} min
+
+━━━━━━━━━━━━━━━━━━━━
+
+📊 <b>Current P&L</b> :
+
+💵 {pnl_sign}{current_pnl:.2f} pts
+
+💰 {usd_sign}{current_usd:.2f} USD
+
+🇲🇦 {mad_sign}{current_mad:.0f} MAD
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📌 Trade will auto-close in {remaining:.0f} minutes
-
-━━━━━━━━━━━━━━━━━━━━
+📌 Auto-close in {remaining:.0f} min
 
 🤖 <b>MEHDI GOLD AI PRO</b>
 """
         send_signal(warning_msg)
-        print(f"Pre-close warning sent ({remaining:.0f} min remaining)")
+        print(f"Pre-close warning sent ({remaining:.0f} min)")
 
     # CHECK EXIT
     close_data = check_exit(active_trade, df5, df15)
@@ -105,38 +147,75 @@ def check_active_trade():
     if close_data["exit_type"] == "TP1_HIT":
         print("TP1 hit - BreakEven, trade continues")
         active_trade["sl"] = active_trade["entry_price"]
+        active_trade["tp1_hit"] = True
         return
     elif close_data["exit_type"] == "TP2_HIT":
         print("TP2 hit - 70% closed, trailing 30%")
         active_trade["sl"] = active_trade["entry_price"]
+        active_trade["tp2_hit"] = True
         return
 
-    # Full close - update profit
+    # FULL CLOSE - update profits
     pnl = close_data["pnl_points"]
     lot_used = active_trade.get("lot", LOT_START)
-    # XAUUSD: 0.01 lot = $1 per $1 move = $1 per point
-    pnl_money = pnl * lot_used * 100 / 100  # simplified: pnl_points * lot * pip_value/100
-    # Actually: pnl_points (in $) × lot × 100 (oz) = $ ... but points here are $1 moves
-    # 0.01 lot × $1 move = $1, so pnl_money = pnl_points × lot × 100
-    pnl_money = pnl_points_to_money(pnl, lot_used)
+    pnl_usd = pnl_to_money(pnl, lot_used)
+    pnl_mad = money_to_mad(pnl_usd)
 
-    total_profit += pnl_money
-    print(f"P&L: {pnl:+.2f} pts = ${pnl_money:+.2f} | Total profit: ${total_profit:+.2f}")
+    total_profit += pnl_usd
+    daily_profit += pnl_usd
+
+    print(f"P&L: {pnl:+.2f} pts = ${pnl_usd:+.2f} | {pnl_mad:+.0f} MAD")
+    print(f"Total: ${total_profit:+.2f} | Daily: ${daily_profit:+.2f}")
+
+    # Check tier upgrade
+    old_tier = get_tier_info(total_profit - pnl_usd)
+    new_tier = get_tier_info(total_profit)
+    if new_tier["current_lot"] > old_tier["current_lot"]:
+        send_signal(f"""
+🎉 <b>LOT UPGRADE!</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📦 <b>Old Lot</b> : {old_tier['current_lot']}
+
+📦 <b>New Lot</b> : {new_tier['current_lot']}
+
+💰 <b>Total Profit</b> : ${total_profit:+.2f}
+
+🇲🇦 <b>Profit MAD</b> : {money_to_mad(total_profit):+.0f}
+
+━━━━━━━━━━━━━━━━━━━━
+
+🚀 You leveled up! Next lot: {new_tier['next_lot']}
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+""")
+        print(f"🎉 LOT UPGRADED: {old_tier['current_lot']} → {new_tier['current_lot']}")
+
+    # Check daily target
+    if daily_profit >= DAILY_TARGET_USD and close_data["result"] in ("WIN", "PARTIAL_WIN"):
+        send_signal(f"""
+🎯 <b>DAILY TARGET REACHED!</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+💰 <b>Today's Profit</b> : ${daily_profit:+.2f}
+
+🇲🇦 <b>Today MAD</b> : {money_to_mad(daily_profit):+.0f}
+
+🎯 <b>Target was</b> : ${DAILY_TARGET_USD}
+
+━━━━━━━━━━━━━━━━━━━━
+
+✅ <b>Goal achieved for today!</b>
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+""")
+        print(f"🎯 DAILY TARGET HIT: ${daily_profit:.2f}")
 
     active_trade = None
     last_signal_time = datetime.now()
     time_warning_sent = False
-
-    # Check if lot tier upgraded
-    tier = get_tier_info(total_profit)
-    print(f"Current Tier: {tier['tier']} | Lot: {tier['current_lot']} | Next at ${tier['profit_to_next_tier']:.2f} more")
-
-
-def pnl_points_to_money(pnl_points, lot):
-    """حول النقاط لفلوس"""
-    # XAUUSD: 1 lot = 100 oz, $1 move = $100 per lot
-    # 0.01 lot: $1 move = $1
-    return pnl_points * lot * 100
 
 
 # =====================================================
@@ -144,11 +223,21 @@ def pnl_points_to_money(pnl_points, lot):
 # =====================================================
 
 def bot_loop():
-    global active_trade, last_signal_time, time_warning_sent, total_profit
+    global active_trade, last_signal_time, time_warning_sent
+    global total_profit, daily_profit, current_day
 
     while True:
         for symbol in SYMBOLS:
             try:
+                # Reset daily profit at new day
+                today = date.today()
+                if current_day is None:
+                    current_day = today
+                elif today != current_day:
+                    current_day = today
+                    daily_profit = 0.0
+                    print(f"New day - daily profit reset")
+
                 # CHECK ACTIVE TRADE
                 if active_trade is not None:
                     check_active_trade()
@@ -156,6 +245,12 @@ def bot_loop():
                         time.sleep(SLEEP_TIME)
                         continue
                     time.sleep(SLEEP_TIME)
+                    continue
+
+                # CHECK DAILY TARGET
+                if daily_profit >= DAILY_TARGET_USD:
+                    print(f"Daily target reached (${daily_profit:.2f}/${DAILY_TARGET_USD}) - waiting for new day")
+                    time.sleep(300)
                     continue
 
                 # LOOK FOR NEW SIGNAL
@@ -192,7 +287,7 @@ def bot_loop():
                     print(f"{symbol}: Daily limit (6/6)")
                     continue
 
-                # TRADE INFO with lot progression
+                # TRADE INFO
                 trade = trade_info(signal, total_profit)
                 lot = trade["lot"]
 
@@ -208,44 +303,41 @@ def bot_loop():
 
 💵 <b>ENTRY</b> : {signal["price"]}
 
-🎯 <b>TP1</b> : {signal["tp1"]} ({TP1_POINTS} pts)
+━━━━━━━━━━━━━━━━━━━━
 
-🎯 <b>TP2</b> : {signal["tp2"]} ({TP2_POINTS} pts)
+🎯 <b>Take Profit</b> :
 
-🎯 <b>TP3</b> : {signal["tp3"]} ({TP3_POINTS} pts)
+TP1 : {signal["tp1"]} (+{TP1_POINTS}pts = ${trade["tp1_money"]} / {trade["tp1_mad"]:.0f} MAD)
 
-🛑 <b>STOP LOSS</b> : {signal["sl"]} ({SL_POINTS} pts)
+TP2 : {signal["tp2"]} (+{TP2_POINTS}pts = ${trade["tp2_money"]} / {trade["tp2_mad"]:.0f} MAD)
 
-📊 <b>CONFIDENCE</b> : {signal["confidence"]}
+TP3 : {signal["tp3"]} (+{TP3_POINTS}pts = ${trade["tp3_money"]} / {trade["tp3_mad"]:.0f} MAD)
+
+🛑 <b>Stop Loss</b> : {signal["sl"]} (-{SL_POINTS}pts = -${trade["sl_money"]} / -{trade["sl_mad"]:.0f} MAD)
+
+📊 <b>Confidence</b> : {signal["confidence"]}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-💼 <b>Capital</b> : ${trade["capital"]}
+💼 <b>Capital</b> : ${ACCOUNT_BALANCE + total_profit:.2f}
 
-📦 <b>Lot Size</b> : {lot}
+📦 <b>Lot Size</b> : {lot} (${trade["dollar_per_point"]:.0f}/point)
 
-📊 <b>Tier</b> : {trade["tier"]}
-
-🎯 <b>Next Lot</b> : {trade["next_lot"]} (at +${trade["profit_to_next"]:.0f})
-
-💵 <b>Risk</b> : ${trade["sl_money"]} ({trade["risk"]}%)
-
-💰 <b>TP3 Profit</b> : ${trade["tp3_money"]}
+📊 <b>Tier</b> : {trade["tier"]} → Next: {trade["next_lot"]} lot (+${trade["profit_to_next"]:.0f})
 
 ━━━━━━━━━━━━━━━━━━━━
 
 📋 <b>Exit Plan</b> :
-TP1 ({TP1_POINTS}pts) → BreakEven
-TP2 ({TP2_POINTS}pts) → Close 70%
-TP3 ({TP3_POINTS}pts) → Close 100%
+TP1 (+{TP1_POINTS}pts) → BreakEven
+TP2 (+{TP2_POINTS}pts) → Close 70%
+TP3 (+{TP3_POINTS}pts) → Close 100%
 ⏱️ → Auto close at {MAX_TRADE_MINUTES}min
-⚠️ → Warning 5min before
 
 ━━━━━━━━━━━━━━━━━━━━
 
 📈 <b>Profit Progress</b> :
-Total: ${total_profit:+.2f}
-Next tier at: +${trade["profit_to_next"]:.0f}
+Total: ${total_profit:+.2f} ({money_to_mad(total_profit):+.0f} MAD)
+Today: ${daily_profit:+.2f} / ${DAILY_TARGET_USD} target
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -292,27 +384,29 @@ if __name__ == "__main__":
     if SEND_START_MESSAGE:
         tier = get_tier_info(0)
         send_signal(f"""
-✅ <b>MEHDI GOLD AI PRO V4 STARTED</b>
+✅ <b>MEHDI GOLD AI PRO V4 - STARTED</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 Pair : XAU/USD
-⏱ Timeframe : M5 Entry / M15 Trend
-🧠 Strategy : SMC + Multi-Indicator
+📊 <b>Pair</b> : XAU/USD
+⏱️ <b>Timeframe</b> : M5 Entry / M15 Trend
+🧠 <b>Strategy</b> : SMC + Multi-Indicator
 
 ⚙️ <b>Settings</b> :
 • SL: {SL_POINTS} points (fixed)
-• TP1: {TP1_POINTS} pts → BreakEven
-• TP2: {TP2_POINTS} pts → Close 70%
-• TP3: {TP3_POINTS} pts → Close 100%
-• Max 6 trades/day
-• Max duration: {MAX_TRADE_MINUTES}min
-• ⚠️ Warning 5min before close
+• TP1: {TP1_POINTS} pts → ${TP1_POINTS * 1} / {TP1_POINTS * 10} MAD
+• TP2: {TP2_POINTS} pts → ${TP2_POINTS * 1} / {TP2_POINTS * 10} MAD
+• TP3: {TP3_POINTS} pts → ${TP3_POINTS * 1} / {TP3_POINTS * 10} MAD
+• Max 6 trades/day | Max {MAX_TRADE_MINUTES}min duration
+
+━━━━━━━━━━━━━━━━━━━━
 
 💼 <b>Capital System</b> :
-• Start: ${200} → {LOT_START} lot
-• Every +${PROFIT_TO_UPGRADE} profit → +0.01 lot
+• Start: ${ACCOUNT_BALANCE} → {LOT_START} lot
+• Each +${PROFIT_TO_UPGRADE} profit → +0.01 lot
 • Current Tier: {tier['tier']} | Lot: {tier['current_lot']}
+
+🎯 <b>Daily Target</b> : ${DAILY_TARGET_USD} (≈{DAILY_TARGET_USD * 10} MAD)
 
 ━━━━━━━━━━━━━━━━━━━━
 

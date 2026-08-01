@@ -27,7 +27,6 @@ SYMBOLS = [
 
 TIMEFRAME = "5min"
 
-# اتجاه السوق
 CONFIRM_TIMEFRAME = "15min"
 
 # =====================================================
@@ -42,45 +41,52 @@ SEND_START_MESSAGE = True
 # RISK MANAGEMENT - FIXED POINTS SYSTEM
 # =====================================================
 
-ACCOUNT_BALANCE = 200  # رأس المال البداية
+# رأس المال البداية: $100
+ACCOUNT_BALANCE = 100
 
-RISK_PERCENT = 2  # نسبة المخاطرة
+# نسبة المخاطرة
+RISK_PERCENT = 2
 
 RISK_REWARD = 3
 
 MAX_TRADES_PER_DAY = 6
 
-MIN_CONFIDENCE = 85  # عالية باش نضمنو جودة السينيالات
+MIN_CONFIDENCE = 85
 
 # =====================================================
-# FIXED SL / TP IN POINTS (مش ATR)
+# FIXED SL / TP IN POINTS
 # =====================================================
 
-# SL ثابت بين 20-30 نقطة
+# SL: 25 نقطة (بين 20-30)
 SL_POINTS = 25
 
-# TP صغير للربح السريع = Win Rate عالية
-TP1_POINTS = 8     # ربح سريع (احتمالية عالية جداً)
-TP2_POINTS = 15    # ربح متوسط
-TP3_POINTS = 25    # ربح كامل
-
-# ATR باش نحسبو المسافة نسبة للـ confidence
-# ولكن SL/TP ثابتين
+# TP: ربح سريع للـ Win Rate العالية
+TP1_POINTS = 8     # $8 بـ 0.01 lot
+TP2_POINTS = 15    # $15 بـ 0.01 lot
+TP3_POINTS = 25    # $25 بـ 0.01 lot
 
 # =====================================================
 # CAPITAL MANAGEMENT - LOT PROGRESSION
 # =====================================================
+# هدف: $100 → $200 → $300 ...
+# كل $50 ربح = +0.01 lot (باش نوصلو 0.02 و 0.03 بسرعة)
+#
+# Tier 1: $0   profit  → 0.01 lot ($1/point)
+# Tier 2: $50  profit  → 0.02 lot ($2/point)
+# Tier 3: $100 profit → 0.03 lot ($3/point)
+# Tier 4: $150 profit → 0.04 lot ($4/point)
+# Tier 5: $200 profit → 0.05 lot ($5/point)
 
-# نظام تصاعدي للوت
 LOT_START = 0.01       # اللوت البداية
 LOT_STEP = 0.01        # خطوة الزيادة
-PROFIT_TO_UPGRADE = 100  # كل $100 ربح = +0.01 lot
+PROFIT_TO_UPGRADE = 50  # كل $50 ربح = +0.01 lot
 
-# Tier 1: $0   - $99   → 0.01 lot
-# Tier 2: $100 - $199  → 0.02 lot
-# Tier 3: $200 - $299  → 0.03 lot
-# Tier 4: $300 - $399  → 0.04 lot
-# etc...
+# =====================================================
+# DAILY TARGET
+# =====================================================
+
+DAILY_TARGET_USD = 20  # $20/يوم = 200 درهم
+DAILY_TARGET_POINTS = 20  # 20 نقطة = $20 بـ 0.01 lot
 
 # =====================================================
 # EMA
@@ -103,7 +109,7 @@ SELL_RSI_MIN = 32
 SELL_RSI_MAX = 50
 
 # =====================================================
-# ATR (للفلترة فقط، مش للـ SL/TP)
+# ATR (للفلترة فقط)
 # =====================================================
 
 ATR_PERIOD = 14
@@ -121,13 +127,9 @@ ADX_MIN = 25
 # =====================================================
 
 USE_ORDER_BLOCK = True
-
 USE_FVG = True
-
 USE_BOS = True
-
 USE_CHOCH = True
-
 USE_LIQUIDITY = True
 
 # =====================================================
@@ -135,7 +137,6 @@ USE_LIQUIDITY = True
 # =====================================================
 
 USE_LONDON = True
-
 USE_NEWYORK = True
 
 # =====================================================
@@ -145,7 +146,6 @@ USE_NEWYORK = True
 USE_NEWS_FILTER = True
 
 NEWS_MINUTES_BEFORE = 30
-
 NEWS_MINUTES_AFTER = 30
 
 # =====================================================
@@ -153,7 +153,6 @@ NEWS_MINUTES_AFTER = 30
 # =====================================================
 
 USE_TRAILING_STOP = True
-
 TRAIL_AFTER_TP1 = True
 
 # =====================================================
@@ -161,7 +160,6 @@ TRAIL_AFTER_TP1 = True
 # =====================================================
 
 USE_BREAK_EVEN = True
-
 BREAK_EVEN_AFTER_TP1 = True
 
 # =====================================================
@@ -169,17 +167,10 @@ BREAK_EVEN_AFTER_TP1 = True
 # =====================================================
 
 MAX_TRADE_MINUTES = 45
-
 MIN_TRADE_MINUTES = 10
 
-# إغلاق إذا انعكس الترند على 15min
 CLOSE_ON_TREND_REVERSAL = True
-
-# إغلاق إذا MACD انعكس (مطفأ افتراضياً باش نرفعو Win Rate)
 CLOSE_ON_MACD_REVERSAL = False
-
-# إغلاق إذا ظهر سينيال معاكس
 CLOSE_ON_OPPOSITE_SIGNAL = False
 
-# مهلة بين السينيالات (دقيقة)
 SIGNAL_COOLDOWN_MINUTES = 10
