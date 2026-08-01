@@ -1,91 +1,87 @@
 import requests
-import time
+from config import TELEGRAM_TOKEN, CHAT_ID
 
-from config import (
-    BOT_TOKEN,
-    CHAT_ID
-)
+# ==========================================
+# TELEGRAM API
+# ==========================================
 
-# =====================================================
-# TELEGRAM URL
-# =====================================================
+URL = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
 
-URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-
-
-# =====================================================
-# SEND MESSAGE
-# =====================================================
+# ==========================================
+# SEND SIGNAL
+# ==========================================
 
 def send_signal(message):
 
-    payload = {
+    try:
 
-        "chat_id": CHAT_ID,
+        payload = {
+            "chat_id": CHAT_ID,
+            "text": message,
+            "parse_mode": "HTML",
+            "disable_web_page_preview": True
+        }
 
-        "text": message,
+        response = requests.post(
+            URL,
+            json=payload,
+            timeout=10
+        )
 
-        "parse_mode": "HTML",
+        if response.status_code == 200:
+            print("✅ Signal Sent")
+            return True
 
-        "disable_web_page_preview": True
+        print("❌ Telegram Error")
+        print(response.text)
+        return False
 
-    }
-
-    for attempt in range(3):
-
-        try:
-
-            response = requests.post(
-                URL,
-                json=payload,
-                timeout=15
-            )
-
-            if response.status_code == 200:
-
-                print("Telegram : Message Sent")
-
-                return True
-
-            print("Telegram Error :", response.text)
-
-            time.sleep(2)
-
-        except Exception as e:
-
-            print("Telegram Exception :", e)
-
-            time.sleep(2)
-
-    return False
+    except Exception as e:
+        print(f"Telegram Exception: {e}")
+        return False
 
 
-# =====================================================
-# START MESSAGE
-# =====================================================
+# ==========================================
+# SEND START MESSAGE
+# ==========================================
 
-def send_start_message():
+def send_start():
 
     message = """
 🤖 <b>MEHDI GOLD AI PRO V4</b>
 
-━━━━━━━━━━━━━━━━━━━━━━
+━━━━━━━━━━━━━━━━━━
 
 ✅ Bot Started Successfully
 
-🥇 Symbol : XAU/USD
+📊 Pair : XAU/USD
 
-⏰ TimeFrame : M5
+⏱ Timeframe : M5
 
-📊 Confirmation : M15
+🟢 Status : ONLINE
 
-⚠️ Risk : 1%
+━━━━━━━━━━━━━━━━━━
 
-🎯 RR : 1 : 3
+Powered By MEHDI
+"""
 
-━━━━━━━━━━━━━━━━━━━━━━
+    return send_signal(message)
 
-🚀 Ready For Trading...
+
+# ==========================================
+# SEND ERROR
+# ==========================================
+
+def send_error(error):
+
+    message = f"""
+⚠️ <b>BOT ERROR</b>
+
+━━━━━━━━━━━━━━━━━━
+
+<code>{error}</code>
+
+━━━━━━━━━━━━━━━━━━
 """
 
     return send_signal(message)
