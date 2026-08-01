@@ -139,3 +139,25 @@ TRAIL_AFTER_TP1 = True
 USE_BREAK_EVEN = True
 
 BREAK_EVEN_AFTER_TP1 = True
+
+# =====================================================
+# TRADE CLOSE / EXIT SYSTEM  (NEW)
+# =====================================================
+
+# أقصى مدة للصفقة قبل الإغلاق التلقائي (دقيقة)
+MAX_TRADE_MINUTES = 45
+
+# أقل مدة قبل ما يقيس الإغلاق على الوقت (دقيقة)
+MIN_TRADE_MINUTES = 10
+
+# إغلاق إذا انعكس الترند على 15min
+CLOSE_ON_TREND_REVERSAL = True
+
+# إغلاق إذا MACD انعكس
+CLOSE_ON_MACD_REVERSAL = True
+
+# إغلاق إذا ظهر سينيال معاكس
+CLOSE_ON_OPPOSITE_SIGNAL = True
+
+# مهلة بين السينيالات (دقيقة)
+SIGNAL_COOLDOWN_MINUTES = 10
