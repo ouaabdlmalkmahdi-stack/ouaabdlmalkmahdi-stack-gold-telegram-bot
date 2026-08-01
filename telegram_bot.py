@@ -1,41 +1,91 @@
 import requests
+import time
 
-from config import BOT_TOKEN, CHAT_ID
+from config import (
+    BOT_TOKEN,
+    CHAT_ID
+)
 
+# =====================================================
+# TELEGRAM URL
+# =====================================================
 
 URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 
 
+# =====================================================
+# SEND MESSAGE
+# =====================================================
+
 def send_signal(message):
 
-    try:
+    payload = {
 
-        data = {
+        "chat_id": CHAT_ID,
 
-            "chat_id": CHAT_ID,
+        "text": message,
 
-            "text": message,
+        "parse_mode": "HTML",
 
-            "parse_mode": "HTML",
+        "disable_web_page_preview": True
 
-            "disable_web_page_preview": True
+    }
 
-        }
+    for attempt in range(3):
 
-        response = requests.post(
-            URL,
-            json=data,
-            timeout=20
-        )
+        try:
 
-        if response.status_code != 200:
+            response = requests.post(
+                URL,
+                json=payload,
+                timeout=15
+            )
 
-            print("Telegram Error:", response.text)
+            if response.status_code == 200:
 
-        return response.json()
+                print("Telegram : Message Sent")
 
-    except Exception as e:
+                return True
 
-        print("Telegram Exception:", e)
+            print("Telegram Error :", response.text)
 
-        return None
+            time.sleep(2)
+
+        except Exception as e:
+
+            print("Telegram Exception :", e)
+
+            time.sleep(2)
+
+    return False
+
+
+# =====================================================
+# START MESSAGE
+# =====================================================
+
+def send_start_message():
+
+    message = """
+🤖 <b>MEHDI GOLD AI PRO V4</b>
+
+━━━━━━━━━━━━━━━━━━━━━━
+
+✅ Bot Started Successfully
+
+🥇 Symbol : XAU/USD
+
+⏰ TimeFrame : M5
+
+📊 Confirmation : M15
+
+⚠️ Risk : 1%
+
+🎯 RR : 1 : 3
+
+━━━━━━━━━━━━━━━━━━━━━━
+
+🚀 Ready For Trading...
+"""
+
+    return send_signal(message)
