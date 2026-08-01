@@ -50,7 +50,7 @@ RISK_REWARD = 3
 
 MAX_TRADES_PER_DAY = 6
 
-MIN_CONFIDENCE = 90
+MIN_CONFIDENCE = 80
 
 # =====================================================
 # EMA
