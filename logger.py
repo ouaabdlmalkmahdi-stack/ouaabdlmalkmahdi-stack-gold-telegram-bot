@@ -2,60 +2,37 @@ import csv
 import os
 from datetime import datetime
 
+LOG_FILE = "trades.csv"
 
-FILE_NAME = "trades.csv"
 
+# =====================================================
+# CREATE FILE
+# =====================================================
 
-def save_trade(symbol, signal):
+def create_log():
 
-    file_exists = os.path.isfile(FILE_NAME)
+    if os.path.exists(LOG_FILE):
+        return
 
-    with open(FILE_NAME, "a", newline="", encoding="utf-8") as file:
+    with open(LOG_FILE, "w", newline="", encoding="utf-8") as file:
 
         writer = csv.writer(file)
 
-        if not file_exists:
-
-            writer.writerow([
-
-                "Date",
-
-                "Pair",
-
-                "Signal",
-
-                "Entry",
-
-                "TP1",
-
-                "TP2",
-
-                "TP3",
-
-                "SL",
-
-                "Confidence"
-
-            ])
-
         writer.writerow([
-
-            datetime.now(),
-
-            symbol,
-
-            signal["signal"],
-
-            signal["price"],
-
-            signal["tp1"],
-
-            signal["tp2"],
-
-            signal["tp3"],
-
-            signal["sl"],
-
-            signal["confidence"]
-
+            "Date",
+            "Pair",
+            "Signal",
+            "Entry",
+            "TP1",
+            "TP2",
+            "TP3",
+            "SL",
+            "Confidence",
+            "Capital",
+            "Lot",
+            "RR"
         ])
+
+
+# =====================================================
+# SAVE TRADE
