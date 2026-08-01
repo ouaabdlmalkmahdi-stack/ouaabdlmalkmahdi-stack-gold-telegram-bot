@@ -1,7 +1,11 @@
 import os
 import time
+import json
+import requests
+import pandas as pd
+import numpy as np
+from datetime import datetime, timedelta
 from threading import Thread
-from datetime import datetime
 from flask import Flask
 
 from config import (
@@ -10,7 +14,8 @@ from config import (
     SEND_START_MESSAGE,
     MAX_TRADE_MINUTES,
     SIGNAL_COOLDOWN_MINUTES,
-    CONFIRM_TIMEFRAME
+    CONFIRM_TIMEFRAME,
+    MIN_CONFIDENCE
 )
 
 from market import get_data
@@ -28,6 +33,7 @@ app = Flask(__name__)
 
 active_trade = None
 last_signal_time = None
+time_warning_sent = False  # باش ما نصيفطوش إشعار الوقت بزاف
 
 @app.route("/")
 def home():
@@ -41,7 +47,7 @@ def home():
 def check_active_trade():
     """Check if the active trade should be closed"""
 
-    global active_trade, last_signal_time
+    global active_trade, last_signal_time, time_warning_sent
 
     if active_trade is None:
         return
@@ -55,12 +61,50 @@ def check_active_trade():
     if df5 is None:
         return
 
+    # ==========================================
+    # PRE-CLOSE WARNING (5 minutes before)
+    # ==========================================
+    elapsed = (datetime.now() - datetime.fromisoformat(active_trade["entry_time"])).total_seconds() / 60
+    remaining = MAX_TRADE_MINUTES - elapsed
+
+    if remaining <= 5 and remaining > 0 and not time_warning_sent:
+        time_warning_sent = True
+        warning_msg = f"""
+⚠️ <b>PRE-CLOSE WARNING</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📈 <b>Active Trade</b> : {active_trade['signal']}
+
+💵 <b>Entry</b> : {active_trade['entry_price']}
+
+⏱️ <b>Elapsed</b> : {elapsed:.0f} minutes
+
+⏳ <b>Remaining</b> : {remaining:.0f} minutes
+
+━━━━━━━━━━━━━━━━━━━━
+
+📌 Trade will auto-close in {remaining:.0f} minutes
+
+Check your position and decide:
+• Close now manually
+• Wait for auto-close
+• Or TP/SL will trigger first
+
+━━━━━━━━━━━━━━━━━━━━
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+        send_signal(warning_msg)
+        print(f"Pre-close warning sent ({remaining:.0f} min remaining)")
+
+    # ==========================================
+    # CHECK EXIT CONDITIONS
+    # ==========================================
     close_data = check_exit(active_trade, df5, df15)
 
     if close_data is None:
-        # Trade still active - no close reason
-        elapsed = (datetime.now() - datetime.fromisoformat(active_trade["entry_time"])).total_seconds() / 60
-        print(f"Active trade: {active_trade['signal']} | {elapsed:.1f}min elapsed | Waiting...")
+        print(f"Active trade: {active_trade['signal']} | {elapsed:.1f}min elapsed | {remaining:.0f}min remaining")
         return
 
     # Send close signal
@@ -69,21 +113,20 @@ def check_active_trade():
         send_signal(close_msg)
         print(f"Close signal sent: {close_data['exit_type']} ({close_data['result']})")
 
-    # TP1 and TP2 = partial close, trade continues
+    # TP1 = BreakEven only, trade continues
     if close_data["exit_type"] == "TP1_HIT":
         print("TP1 hit - moved to BreakEven, trade continues")
-        # Update SL to break even
         active_trade["sl"] = active_trade["entry_price"]
         return
     elif close_data["exit_type"] == "TP2_HIT":
         print("TP2 hit - closed 70%, trailing remaining 30%")
-        # Update SL to break even for remaining position
         active_trade["sl"] = active_trade["entry_price"]
         return
 
-    # Full close: SL, TP3, Time, Reversal
+    # Full close
     active_trade = None
     last_signal_time = datetime.now()
+    time_warning_sent = False
     print("Trade fully closed. Bot will look for new signals.")
 
 
@@ -93,7 +136,7 @@ def check_active_trade():
 
 def bot_loop():
 
-    global active_trade, last_signal_time
+    global active_trade, last_signal_time, time_warning_sent
 
     while True:
 
@@ -108,12 +151,10 @@ def bot_loop():
                 if active_trade is not None:
                     check_active_trade()
 
-                    # If trade was fully closed, skip to next scan
                     if active_trade is None:
                         time.sleep(SLEEP_TIME)
                         continue
 
-                    # Trade still active - don't look for new signals
                     time.sleep(SLEEP_TIME)
                     continue
 
@@ -149,9 +190,9 @@ def bot_loop():
                     print(f"{symbol}: Duplicate Signal")
                     continue
 
-                # Daily limit check
+                # Daily limit check (6 trades max)
                 if total_trades() >= 6:
-                    print(f"{symbol}: Daily limit reached")
+                    print(f"{symbol}: Daily limit reached (6/6)")
                     continue
 
                 # ==========================================
@@ -198,6 +239,7 @@ TP1 → Move to BreakEven
 TP2 → Close 70%
 TP3 → Close 100%
 ⏱️ → Auto close at {MAX_TRADE_MINUTES}min
+⚠️ → Warning 5min before close
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -229,6 +271,7 @@ TP3 → Close 100%
                 }
 
                 last_signal_time = datetime.now()
+                time_warning_sent = False
 
                 # Log trade
                 save_trade(symbol, signal, trade)
@@ -258,7 +301,7 @@ if __name__ == "__main__":
 ⏱ Timeframe : M5 Entry / M15 Trend
 🧠 Strategy : SMC + Multi-Indicator
 
-📌 <b>New Features</b>:
+📌 <b>Features</b>:
 • Trade tracking system
 • Auto close signals
 • TP1 → BreakEven
@@ -266,7 +309,9 @@ if __name__ == "__main__":
 • TP3 → Close 100%
 • SL → Close at loss
 • ⏱️ Auto close at 45min
+• ⚠️ Warning 5min before close
 • Trend/MACD reversal detection
+• Max 6 trades per day
 
 ━━━━━━━━━━━━━━━━━━━━
 
