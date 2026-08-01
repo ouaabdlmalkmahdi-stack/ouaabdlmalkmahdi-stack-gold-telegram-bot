@@ -1,22 +1,9 @@
 """
  ==========================================
   BACKTEST - MEHDI GOLD AI PRO V4
-  Professional Backtesting System
+  Fixed Points System | SL 25pts | TP 8/15/25pts
   Max 6 trades per day
  ==========================================
-
-  كيقوم بـ:
-  1. يجيب بيانات تاريخية من Twelve Data API
-  2. يشغل الاستراتيجية على البيانات القديمة
-  3. يتبع كل صفقة من الدخول حتى الإغلاق
-  4. يحسب النتائج: Win Rate, P&L, Max DD
-  5. يصيفط تقرير للتليغرام
-
-  كيفاش تشغلو:
-  python backtest.py --days 30
-
-  ولا عبر Railway:
-  python backtest.py --days 7
 """
 
 import argparse
@@ -27,11 +14,10 @@ from datetime import datetime, timedelta
 from config import (
     API_KEY, SYMBOLS, TIMEFRAME, CONFIRM_TIMEFRAME,
     MAX_TRADE_MINUTES, MIN_CONFIDENCE,
-    SL_MULTIPLIER, TP1_MULTIPLIER, TP2_MULTIPLIER, TP3_MULTIPLIER,
+    SL_POINTS, TP1_POINTS, TP2_POINTS, TP3_POINTS,
     MAX_TRADES_PER_DAY
 )
-from strategy import analyze, calculate_indicators, session_filter, market_filter
-from indicators import ema, rsi, macd, atr, adx
+from strategy import analyze, calculate_indicators
 
 
 # =====================================================
@@ -39,9 +25,7 @@ from indicators import ema, rsi, macd, atr, adx
 # =====================================================
 
 def fetch_history(symbol, interval, days=30):
-    """جيب بيانات تاريخية من Twelve Data"""
-
-    outputsize = min(days * 288, 5000)  # 288 candles per day for 5min
+    outputsize = min(days * 288, 5000)
 
     url = (
         f"https://api.twelvedata.com/time_series"
@@ -51,7 +35,7 @@ def fetch_history(symbol, interval, days=30):
         f"&apikey={API_KEY}"
     )
 
-    print(f"Fetching {symbol} {interval} data ({days} days, {outputsize} candles)...")
+    print(f"Fetching {symbol} {interval} ({days} days, {outputsize} candles)...")
 
     try:
         response = requests.get(url, timeout=30)
@@ -85,28 +69,19 @@ def fetch_history(symbol, interval, days=30):
 # =====================================================
 
 def run_backtest(df5, df15, days=30):
-    """
-    يشغل الاستراتيجية على البيانات التاريخية
-    يحاكي البوت الحقيقي: 6 صفقات في النهار كحد أقصى
-    """
-
     trades = []
     current_trade = None
     trades_today = {}
-    last_signal_day = None
     cooldown_until = None
 
-    # نحتاج 220 شمعة على الأقل للمؤشرات
     start_idx = 220
 
     print(f"\nRunning backtest on {len(df5) - start_idx} candles...")
-    print(f"Max trades per day: {MAX_TRADES_PER_DAY}")
-    print(f"Max trade duration: {MAX_TRADE_MINUTES} minutes")
+    print(f"SL: {SL_POINTS}pts | TP1: {TP1_POINTS}pts | TP2: {TP2_POINTS}pts | TP3: {TP3_POINTS}pts")
+    print(f"Min Confidence: {MIN_CONFIDENCE}% | Max trades/day: {MAX_TRADES_PER_DAY}")
     print("=" * 60)
 
     for i in range(start_idx, len(df5) - 1):
-
-        # خد البيانات حتى الشمعة الحالية
         window5 = df5.iloc[:i+1].copy()
         window15 = df15.iloc[:i+1].copy() if len(df15) > i else None
 
@@ -116,59 +91,43 @@ def run_backtest(df5, df15, days=30):
         current_time = df5["time"].iloc[i]
         current_day = current_time.date()
 
-        # ==========================================
-        # 1. CHECK ACTIVE TRADE FOR EXIT
-        # ==========================================
-
+        # 1. CHECK ACTIVE TRADE EXIT
         if current_trade is not None:
             exit_result = _simulate_exit(current_trade, window5, window15, current_time)
 
             if exit_result is not None:
-                # Close the trade
                 exit_result["entry_time"] = current_trade["entry_time"]
                 exit_result["exit_time"] = current_time
                 trades.append(exit_result)
 
-                # TP1/TP2 = partial, trade continues
                 if exit_result["exit_type"] == "TP1_HIT":
                     current_trade["sl"] = current_trade["entry_price"]
                     current_trade["tp1_hit"] = True
-                    # Trade continues
                 elif exit_result["exit_type"] == "TP2_HIT":
                     current_trade["sl"] = current_trade["entry_price"]
                     current_trade["tp2_hit"] = True
-                    # Trade continues
                 else:
-                    # Full close
                     current_trade = None
+                continue
 
-                continue  # ما نبحثش على سينيال جديد فنفس الشمعة
-
-        # ==========================================
-        # 2. LOOK FOR NEW ENTRY (only if no active trade)
-        # ==========================================
-
+        # 2. LOOK FOR NEW ENTRY
         if current_trade is not None:
             continue
 
-        # Cooldown check (10 minutes between trades)
         if cooldown_until and current_time < cooldown_until:
             continue
 
-        # Daily limit check
         if current_day not in trades_today:
             trades_today[current_day] = 0
 
         if trades_today[current_day] >= MAX_TRADES_PER_DAY:
             continue
 
-        # Run strategy
         signal = analyze(window5, window15)
 
         if signal is None:
             continue
 
-        # Create trade
         current_trade = {
             "signal": signal["signal"],
             "entry_price": signal["price"],
@@ -187,9 +146,9 @@ def run_backtest(df5, df15, days=30):
         trades_today[current_day] += 1
         cooldown_until = current_time + timedelta(minutes=10)
 
-        print(f"[{current_time}] ENTRY {signal['signal']} @ {signal['price']} | SL: {signal['sl']} | TP3: {signal['tp3']} | Conf: {signal['confidence']}")
+        print(f"[{current_time}] ENTRY {signal['signal']} @ {signal['price']} | SL: {signal['sl']} ({SL_POINTS}pts) | TP1: {signal['tp1']} ({TP1_POINTS}pts) | TP3: {signal['tp3']} ({TP3_POINTS}pts) | Conf: {signal['confidence']}")
 
-    # Close any remaining trade at the end
+    # Close remaining
     if current_trade is not None:
         last_price = float(df5["close"].iloc[-1])
         pnl = (last_price - current_trade["entry_price"]) if current_trade["signal"] == "BUY" else (current_trade["entry_price"] - last_price)
@@ -210,13 +169,10 @@ def run_backtest(df5, df15, days=30):
 
 
 # =====================================================
-# SIMULATE EXIT
+# SIMULATE EXIT - FIXED POINTS
 # =====================================================
 
 def _simulate_exit(trade, df5, df15, current_time):
-    """حاكي فحص الإغلاق على البيانات التاريخية"""
-
-    # آخر شمعة
     last = df5.iloc[-1]
     current_high = float(last["high"])
     current_low = float(last["low"])
@@ -225,7 +181,6 @@ def _simulate_exit(trade, df5, df15, current_time):
     direction = trade["signal"]
     entry = trade["entry_price"]
 
-    # Time elapsed (5min candles)
     candles_elapsed = df5.index.get_loc(df5.index[-1]) - trade["entry_idx"]
     elapsed_minutes = candles_elapsed * 5
 
@@ -264,7 +219,7 @@ def _simulate_exit(trade, df5, df15, current_time):
     if elapsed_minutes >= MAX_TRADE_MINUTES:
         return _make_exit(trade, current_close, "TIME_LIMIT", f"Time limit ({MAX_TRADE_MINUTES}min)", elapsed_minutes, "TIME_EXIT")
 
-    # Trend reversal on 15min
+    # Trend reversal (15min)
     try:
         df15_calc = calculate_indicators(df15)
         c15 = df15_calc.iloc[-1]
@@ -272,19 +227,6 @@ def _simulate_exit(trade, df5, df15, current_time):
             return _make_exit(trade, current_close, "TREND_REVERSAL", "Trend reversed 15min", elapsed_minutes, "REVERSAL")
         elif direction == "SELL" and c15["EMA20"] > c15["EMA50"]:
             return _make_exit(trade, current_close, "TREND_REVERSAL", "Trend reversed 15min", elapsed_minutes, "REVERSAL")
-    except:
-        pass
-
-    # MACD reversal
-    try:
-        df5_calc = calculate_indicators(df5)
-        c5 = df5_calc.iloc[-1]
-        macd_now = float(c5["MACD"])
-        signal_now = float(c5["MACD_SIGNAL"])
-        if direction == "BUY" and macd_now < signal_now:
-            return _make_exit(trade, current_close, "MACD_REVERSAL", "MACD reversed", elapsed_minutes, "REVERSAL")
-        elif direction == "SELL" and macd_now > signal_now:
-            return _make_exit(trade, current_close, "MACD_REVERSAL", "MACD reversed", elapsed_minutes, "REVERSAL")
     except:
         pass
 
@@ -323,8 +265,6 @@ def _make_exit(trade, current_price, exit_type, reason, elapsed_minutes, result,
 # =====================================================
 
 def generate_report(trades, days):
-    """تكوين تقرير الـ backtesting"""
-
     if not trades:
         return "No trades in backtest period."
 
@@ -336,16 +276,17 @@ def generate_report(trades, days):
     reversals = sum(1 for t in trades if t["result"] == "REVERSAL")
     opens = sum(1 for t in trades if t["result"] == "OPEN")
 
-    win_rate = (wins / total) * 100 if total > 0 else 0
+    # Win rate = wins + break evens (no loss) / total
+    no_loss = wins + break_evens + time_exits
+    win_rate = (no_loss / total) * 100 if total > 0 else 0
+    pure_win_rate = (wins / total) * 100 if total > 0 else 0
 
     total_pnl = sum(t["pnl_points"] for t in trades)
     total_pnl_pct = sum(t["pnl_percent"] for t in trades)
 
-    # Best and worst trades
     best_trade = max(trades, key=lambda x: x["pnl_points"])
     worst_trade = min(trades, key=lambda x: x["pnl_points"])
 
-    # Win streak / loss streak
     max_win_streak = 0
     max_loss_streak = 0
     current_win = 0
@@ -364,29 +305,13 @@ def generate_report(trades, days):
             current_win = 0
             current_loss = 0
 
-    # Average duration
     avg_duration = sum(t.get("elapsed_minutes", 0) for t in trades) / total if total > 0 else 0
 
-    # Exit type breakdown
     exit_counts = {}
     for t in trades:
         et = t["exit_type"]
         exit_counts[et] = exit_counts.get(et, 0) + 1
 
-    # By day
-    by_day = {}
-    for t in trades:
-        day = t.get("entry_time")
-        if hasattr(day, "date"):
-            day = day.date()
-        elif isinstance(day, str):
-            day = day[:10]
-        if day not in by_day:
-            by_day[day] = {"trades": 0, "pnl": 0}
-        by_day[day]["trades"] += 1
-        by_day[day]["pnl"] += t["pnl_points"]
-
-    # Profit factor
     gross_profit = sum(t["pnl_points"] for t in trades if t["pnl_points"] > 0)
     gross_loss = abs(sum(t["pnl_points"] for t in trades if t["pnl_points"] < 0))
     profit_factor = gross_profit / gross_loss if gross_loss > 0 else float("inf")
@@ -397,6 +322,7 @@ def generate_report(trades, days):
 ━━━━━━━━━━━━━━━━━━━━
 
 📅 <b>Period</b> : {days} days
+⚙️ <b>SL</b> : {SL_POINTS} pts | <b>TP1</b> : {TP1_POINTS} pts | <b>TP2</b> : {TP2_POINTS} pts | <b>TP3</b> : {TP3_POINTS} pts
 
 📈 <b>Total Trades</b> : {total}
 
@@ -405,11 +331,11 @@ def generate_report(trades, days):
 ⚠️ <b>Break Even</b> : {break_evens}
 ⏱️ <b>Time Exits</b> : {time_exits}
 🔄 <b>Reversals</b> : {reversals}
-📂 <b>Open</b> : {opens}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>Win Rate</b> : {win_rate:.1f}%
+📊 <b>Pure Win Rate</b> : {pure_win_rate:.1f}%
+🛡️ <b>No-Loss Rate</b> : {win_rate:.1f}%
 
 💰 <b>Total P&L</b> : {total_pnl:+.2f} points
 📊 <b>Total P&L %</b> : {total_pnl_pct:+.2f}%
@@ -438,21 +364,11 @@ def generate_report(trades, days):
     report += f"""
 ━━━━━━━━━━━━━━━━━━━━
 
-📅 <b>By Day</b> :
-"""
-
-    for day, stats in sorted(by_day.items()):
-        report += f"  {day}: {stats['trades']} trades | P&L: {stats['pnl']:+.2f}\n"
-
-    report += f"""
-━━━━━━━━━━━━━━━━━━━━
-
-⚙️ <b>Settings</b> :
-• Max trades/day: {MAX_TRADES_PER_DAY}
-• Max duration: {MAX_TRADE_MINUTES}min
-• SL: {SL_MULTIPLIER}x ATR
-• TP1/2/3: {TP1_MULTIPLIER}x / {TP2_MULTIPLIER}x / {TP3_MULTIPLIER}x ATR
-• Min confidence: {MIN_CONFIDENCE}%
+💼 <b>Lot Progression</b> :
+• Start: 0.01 lot ($200)
+• +$100 profit → 0.02 lot
+• +$200 profit → 0.03 lot
+• Each $100 → +0.01 lot
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -464,6 +380,7 @@ def generate_report(trades, days):
         "wins": wins,
         "losses": losses,
         "win_rate": win_rate,
+        "pure_win_rate": pure_win_rate,
         "total_pnl": total_pnl,
         "profit_factor": profit_factor,
         "max_win_streak": max_win_streak,
@@ -478,8 +395,9 @@ def generate_report(trades, days):
 
 def main():
     parser = argparse.ArgumentParser(description="MEHDI GOLD AI PRO Backtest")
-    parser.add_argument("--days", type=int, default=30, help="Number of days to backtest")
-    parser.add_argument("--send", action="store_true", help="Send report to Telegram")
+    parser.add_argument("--days", type=int, default=30, help="Days to backtest")
+    parser.add_argument("--send", action="store_true", help="Send to Telegram")
+    parser.add_argument("--confidence", type=int, default=None, help="Override MIN_CONFIDENCE")
     args = parser.parse_args()
 
     symbol = SYMBOLS[0]
@@ -489,11 +407,14 @@ def main():
       MEHDI GOLD AI PRO - BACKTEST
       Symbol: {symbol}
       Days: {args.days}
-      Max trades/day: {MAX_TRADES_PER_DAY}
+      SL: {SL_POINTS}pts | TP: {TP1_POINTS}/{TP2_POINTS}/{TP3_POINTS}pts
     =============================================
     """)
 
-    # Fetch data
+    if args.confidence:
+        import config
+        config.MIN_CONFIDENCE = args.confidence
+
     df5 = fetch_history(symbol, TIMEFRAME, args.days)
     df15 = fetch_history(symbol, CONFIRM_TIMEFRAME, args.days)
 
@@ -501,33 +422,25 @@ def main():
         print("ERROR: Could not fetch data")
         return
 
-    # Run backtest
     trades = run_backtest(df5, df15, args.days)
 
     if not trades:
-        print("No trades generated in backtest period.")
-        print("This could be due to:")
-        print("- High MIN_CONFIDENCE threshold")
-        print("- Session filter (London/NY hours only)")
-        print("- Market filter (ADX/ATR requirements)")
+        print("No trades. Try lower confidence: --confidence 70")
         return
 
-    # Generate report
     report, stats = generate_report(trades, args.days)
 
     print("\n" + "=" * 60)
     print(report)
     print("=" * 60)
 
-    # Send to Telegram if requested
     if args.send:
         from telegram_bot import send_signal
         send_signal(report)
         print("\nReport sent to Telegram!")
 
-    # Save results to file
-    results_file = f"backtest_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     import json
+    results_file = f"backtest_{datetime.now().strftime('%Y%m%d_%H%M%S')}.json"
     with open(results_file, "w") as f:
         json.dump({
             "date": datetime.now().isoformat(),

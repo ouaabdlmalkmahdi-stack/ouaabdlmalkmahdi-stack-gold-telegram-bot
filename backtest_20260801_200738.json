@@ -1,0 +1,35 @@
+{
+  "date": "2026-08-01T20:07:38.162584",
+  "days": 30,
+  "stats": {
+    "total": 2,
+    "wins": 0,
+    "losses": 2,
+    "win_rate": 0.0,
+    "total_pnl": -3.81,
+    "profit_factor": 0.0,
+    "max_win_streak": 0,
+    "max_loss_streak": 2,
+    "avg_duration": 10.0
+  },
+  "trades": [
+    {
+      "direction": "BUY",
+      "entry": 4067.36,
+      "exit": 4066.86,
+      "pnl": -0.5,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "BUY",
+      "entry": 4137.5,
+      "exit": 4134.19,
+      "pnl": -3.31,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 5
+    }
+  ]
+}

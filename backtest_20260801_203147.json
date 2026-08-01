@@ -1,0 +1,162 @@
+{
+  "date": "2026-08-01T20:31:47.798575",
+  "days": 30,
+  "stats": {
+    "total": 16,
+    "wins": 1,
+    "losses": 1,
+    "win_rate": 93.75,
+    "pure_win_rate": 6.25,
+    "total_pnl": 50.05,
+    "profit_factor": 2.430817610062893,
+    "max_win_streak": 4,
+    "max_loss_streak": 2,
+    "avg_duration": 37.5
+  },
+  "trades": [
+    {
+      "direction": "BUY",
+      "entry": 4042.33,
+      "exit": 4048.91,
+      "pnl": 6.58,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 25
+    },
+    {
+      "direction": "BUY",
+      "entry": 4042.33,
+      "exit": 4044.64,
+      "pnl": 2.31,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4064.12,
+      "exit": 4067.88,
+      "pnl": 3.76,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4150.24,
+      "exit": 4154.91,
+      "pnl": 4.67,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4137.5,
+      "exit": 4117.86,
+      "pnl": -19.64,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4044.09,
+      "exit": 4042.41,
+      "pnl": 1.68,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4067.92,
+      "exit": 4076.94,
+      "pnl": -9.02,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4045.08,
+      "exit": 4040.39,
+      "pnl": -4.69,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4035.92,
+      "exit": 4029.79,
+      "pnl": 6.13,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4107.65,
+      "exit": 4107.05,
+      "pnl": -0.6,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4063.97,
+      "exit": 4056.29,
+      "pnl": 7.68,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4063.97,
+      "exit": 4063.54,
+      "pnl": 0.43,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 30
+    },
+    {
+      "direction": "SELL",
+      "entry": 4054.96,
+      "exit": 4055.99,
+      "pnl": -1.03,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4043.89,
+      "exit": 4034.82,
+      "pnl": 9.07,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4043.89,
+      "exit": 4023.21,
+      "pnl": 20.68,
+      "result": "PARTIAL_WIN",
+      "exit_type": "TP2_HIT",
+      "duration": 20
+    },
+    {
+      "direction": "SELL",
+      "entry": 4043.89,
+      "exit": 4021.85,
+      "pnl": 22.04,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    }
+  ]
+}

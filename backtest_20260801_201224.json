@@ -1,0 +1,341 @@
+{
+  "date": "2026-08-01T20:12:24.961221",
+  "days": 30,
+  "stats": {
+    "total": 36,
+    "wins": 6,
+    "losses": 7,
+    "win_rate": 16.666666666666664,
+    "total_pnl": 91.57000000000001,
+    "profit_factor": 2.867251223491027,
+    "max_win_streak": 7,
+    "max_loss_streak": 10,
+    "avg_duration": 21.944444444444443
+  },
+  "trades": [
+    {
+      "direction": "SELL",
+      "entry": 3996.06,
+      "exit": 3997.46,
+      "pnl": -1.4,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 10
+    },
+    {
+      "direction": "SELL",
+      "entry": 4005.31,
+      "exit": 4008.15,
+      "pnl": -2.84,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 5
+    },
+    {
+      "direction": "BUY",
+      "entry": 4022.28,
+      "exit": 4028.4,
+      "pnl": 6.12,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 5
+    },
+    {
+      "direction": "BUY",
+      "entry": 4022.28,
+      "exit": 4025.87,
+      "pnl": 3.59,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 40
+    },
+    {
+      "direction": "BUY",
+      "entry": 4037.73,
+      "exit": 4045.27,
+      "pnl": 7.54,
+      "result": "PARTIAL_WIN",
+      "exit_type": "TP2_HIT",
+      "duration": 10
+    },
+    {
+      "direction": "BUY",
+      "entry": 4037.73,
+      "exit": 4045.31,
+      "pnl": 7.58,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "BUY",
+      "entry": 4037.73,
+      "exit": 4047.64,
+      "pnl": 9.91,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4066.35,
+      "exit": 4069.46,
+      "pnl": 3.11,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 30
+    },
+    {
+      "direction": "BUY",
+      "entry": 4066.35,
+      "exit": 4073.05,
+      "pnl": 6.7,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4082.29,
+      "exit": 4076.38,
+      "pnl": -5.91,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 20
+    },
+    {
+      "direction": "BUY",
+      "entry": 4068.14,
+      "exit": 4064.16,
+      "pnl": -3.98,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 5
+    },
+    {
+      "direction": "BUY",
+      "entry": 4151.88,
+      "exit": 4150.66,
+      "pnl": -1.22,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 20
+    },
+    {
+      "direction": "BUY",
+      "entry": 4136.76,
+      "exit": 4134.19,
+      "pnl": -2.57,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 20
+    },
+    {
+      "direction": "SELL",
+      "entry": 4044.09,
+      "exit": 4046.9,
+      "pnl": -2.81,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4029.14,
+      "exit": 4031.4,
+      "pnl": -2.26,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 35
+    },
+    {
+      "direction": "SELL",
+      "entry": 4055.92,
+      "exit": 4056.0,
+      "pnl": -0.08,
+      "result": "REVERSAL",
+      "exit_type": "TREND_REVERSAL",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4070.3,
+      "exit": 4074.81,
+      "pnl": -4.51,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 30
+    },
+    {
+      "direction": "SELL",
+      "entry": 4076.45,
+      "exit": 4078.33,
+      "pnl": -1.88,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4020.11,
+      "exit": 4024.28,
+      "pnl": -4.17,
+      "result": "REVERSAL",
+      "exit_type": "TREND_REVERSAL",
+      "duration": 5
+    },
+    {
+      "direction": "BUY",
+      "entry": 4043.21,
+      "exit": 4045.85,
+      "pnl": 2.64,
+      "result": "TIME_EXIT",
+      "exit_type": "TIME_LIMIT",
+      "duration": 45
+    },
+    {
+      "direction": "BUY",
+      "entry": 4045.08,
+      "exit": 4046.69,
+      "pnl": 1.61,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4035.92,
+      "exit": 4038.19,
+      "pnl": -2.27,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 25
+    },
+    {
+      "direction": "BUY",
+      "entry": 4107.65,
+      "exit": 4110.06,
+      "pnl": 2.41,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 10
+    },
+    {
+      "direction": "BUY",
+      "entry": 4107.65,
+      "exit": 4110.57,
+      "pnl": 2.92,
+      "result": "PARTIAL_WIN",
+      "exit_type": "TP2_HIT",
+      "duration": 25
+    },
+    {
+      "direction": "BUY",
+      "entry": 4107.65,
+      "exit": 4107.05,
+      "pnl": -0.6,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4073.7,
+      "exit": 4064.63,
+      "pnl": 9.07,
+      "result": "PARTIAL_WIN",
+      "exit_type": "TP2_HIT",
+      "duration": 20
+    },
+    {
+      "direction": "SELL",
+      "entry": 4073.7,
+      "exit": 4063.64,
+      "pnl": 10.06,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 25
+    },
+    {
+      "direction": "SELL",
+      "entry": 4073.7,
+      "exit": 4059.11,
+      "pnl": 14.59,
+      "result": "WIN",
+      "exit_type": "TP3_HIT",
+      "duration": 45
+    },
+    {
+      "direction": "SELL",
+      "entry": 4056.29,
+      "exit": 4063.54,
+      "pnl": -7.25,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4054.96,
+      "exit": 4055.77,
+      "pnl": -0.81,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 30
+    },
+    {
+      "direction": "SELL",
+      "entry": 4042.05,
+      "exit": 4037.75,
+      "pnl": 4.3,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4042.05,
+      "exit": 4043.89,
+      "pnl": -1.84,
+      "result": "LOSS",
+      "exit_type": "SL_HIT",
+      "duration": 20
+    },
+    {
+      "direction": "SELL",
+      "entry": 4042.78,
+      "exit": 4034.82,
+      "pnl": 7.96,
+      "result": "BREAK_EVEN",
+      "exit_type": "TP1_HIT",
+      "duration": 10
+    },
+    {
+      "direction": "SELL",
+      "entry": 4042.78,
+      "exit": 4023.21,
+      "pnl": 19.57,
+      "result": "PARTIAL_WIN",
+      "exit_type": "TP2_HIT",
+      "duration": 15
+    },
+    {
+      "direction": "SELL",
+      "entry": 4042.78,
+      "exit": 4021.85,
+      "pnl": 20.93,
+      "result": "WIN",
+      "exit_type": "TP3_HIT",
+      "duration": 40
+    },
+    {
+      "direction": "SELL",
+      "entry": 4030.07,
+      "exit": 4032.71,
+      "pnl": -2.64,
+      "result": "REVERSAL",
+      "exit_type": "MACD_REVERSAL",
+      "duration": 5
+    }
+  ]
+}

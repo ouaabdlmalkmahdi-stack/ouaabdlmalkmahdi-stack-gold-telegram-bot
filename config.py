@@ -39,18 +39,48 @@ SLEEP_TIME = 60
 SEND_START_MESSAGE = True
 
 # =====================================================
-# RISK MANAGEMENT
+# RISK MANAGEMENT - FIXED POINTS SYSTEM
 # =====================================================
 
-ACCOUNT_BALANCE = 1000
+ACCOUNT_BALANCE = 200  # رأس المال البداية
 
-RISK_PERCENT = 1
+RISK_PERCENT = 2  # نسبة المخاطرة
 
 RISK_REWARD = 3
 
 MAX_TRADES_PER_DAY = 6
 
-MIN_CONFIDENCE = 80
+MIN_CONFIDENCE = 85  # عالية باش نضمنو جودة السينيالات
+
+# =====================================================
+# FIXED SL / TP IN POINTS (مش ATR)
+# =====================================================
+
+# SL ثابت بين 20-30 نقطة
+SL_POINTS = 25
+
+# TP صغير للربح السريع = Win Rate عالية
+TP1_POINTS = 8     # ربح سريع (احتمالية عالية جداً)
+TP2_POINTS = 15    # ربح متوسط
+TP3_POINTS = 25    # ربح كامل
+
+# ATR باش نحسبو المسافة نسبة للـ confidence
+# ولكن SL/TP ثابتين
+
+# =====================================================
+# CAPITAL MANAGEMENT - LOT PROGRESSION
+# =====================================================
+
+# نظام تصاعدي للوت
+LOT_START = 0.01       # اللوت البداية
+LOT_STEP = 0.01        # خطوة الزيادة
+PROFIT_TO_UPGRADE = 100  # كل $100 ربح = +0.01 lot
+
+# Tier 1: $0   - $99   → 0.01 lot
+# Tier 2: $100 - $199  → 0.02 lot
+# Tier 3: $200 - $299  → 0.03 lot
+# Tier 4: $300 - $399  → 0.04 lot
+# etc...
 
 # =====================================================
 # EMA
@@ -73,16 +103,10 @@ SELL_RSI_MIN = 32
 SELL_RSI_MAX = 50
 
 # =====================================================
-# ATR
+# ATR (للفلترة فقط، مش للـ SL/TP)
 # =====================================================
 
 ATR_PERIOD = 14
-
-SL_MULTIPLIER = 1.5
-
-TP1_MULTIPLIER = 1.5
-TP2_MULTIPLIER = 3
-TP3_MULTIPLIER = 4.5
 
 # =====================================================
 # ADX
@@ -141,23 +165,21 @@ USE_BREAK_EVEN = True
 BREAK_EVEN_AFTER_TP1 = True
 
 # =====================================================
-# TRADE CLOSE / EXIT SYSTEM  (NEW)
+# TRADE CLOSE / EXIT SYSTEM
 # =====================================================
 
-# أقصى مدة للصفقة قبل الإغلاق التلقائي (دقيقة)
 MAX_TRADE_MINUTES = 45
 
-# أقل مدة قبل ما يقيس الإغلاق على الوقت (دقيقة)
 MIN_TRADE_MINUTES = 10
 
 # إغلاق إذا انعكس الترند على 15min
 CLOSE_ON_TREND_REVERSAL = True
 
-# إغلاق إذا MACD انعكس
-CLOSE_ON_MACD_REVERSAL = True
+# إغلاق إذا MACD انعكس (مطفأ افتراضياً باش نرفعو Win Rate)
+CLOSE_ON_MACD_REVERSAL = False
 
 # إغلاق إذا ظهر سينيال معاكس
-CLOSE_ON_OPPOSITE_SIGNAL = True
+CLOSE_ON_OPPOSITE_SIGNAL = False
 
 # مهلة بين السينيالات (دقيقة)
 SIGNAL_COOLDOWN_MINUTES = 10
