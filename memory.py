@@ -1,8 +1,12 @@
 import json
 import os
 
-MEMORY_FILE = "signals_memory.json"
+MEMORY_FILE = "memory.json"
 
+
+# =====================================================
+# Load Memory
+# =====================================================
 
 def load_memory():
 
@@ -10,34 +14,59 @@ def load_memory():
         return {}
 
     try:
+
         with open(MEMORY_FILE, "r") as f:
             return json.load(f)
-    except:
+
+    except Exception:
+
         return {}
 
+
+# =====================================================
+# Save Memory
+# =====================================================
 
 def save_memory(memory):
 
     with open(MEMORY_FILE, "w") as f:
-        json.dump(memory, f)
 
+        json.dump(memory, f, indent=4)
+
+
+# =====================================================
+# Check Duplicate Signal
+# =====================================================
 
 def is_new_signal(symbol, signal, price):
 
     memory = load_memory()
 
-    key = f"{symbol}"
+    new_signal = f"{signal}_{round(float(price),2)}"
 
-    current = f"{signal}_{round(float(price),2)}"
+    if symbol not in memory:
 
-    if key not in memory:
-        memory[key] = current
+        memory[symbol] = new_signal
+
         save_memory(memory)
+
         return True
 
-    if memory[key] != current:
-        memory[key] = current
+    if memory[symbol] != new_signal:
+
+        memory[symbol] = new_signal
+
         save_memory(memory)
+
         return True
 
     return False
+
+
+# =====================================================
+# Reset Memory
+# =====================================================
+
+def reset_memory():
+
+    save_memory({})
