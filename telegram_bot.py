@@ -1,11 +1,12 @@
 import requests
-from config import TELEGRAM_TOKEN, CHAT_ID
+
+from config import BOT_TOKEN, CHAT_ID
 
 # ==========================================
 # TELEGRAM API
 # ==========================================
 
-URL = f"https://api.telegram.org/bot{TELEGRAM_TOKEN}/sendMessage"
+URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 
 # ==========================================
 # SEND SIGNAL
