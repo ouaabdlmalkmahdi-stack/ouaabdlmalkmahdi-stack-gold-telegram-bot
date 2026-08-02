@@ -16,6 +16,7 @@ from config import (
     LOT_START, PROFIT_TO_UPGRADE,
     DAILY_TARGET_USD,
     ACCOUNT_BALANCE,
+    USE_NEWS_FILTER,
 )
 from market import get_data
 from strategy import analyze, check_exit, format_close_signal
@@ -23,6 +24,7 @@ from telegram_bot import send_signal
 from memory import is_new_signal, reset_memory
 from risk import trade_info, get_tier_info
 from logger import save_trade, total_trades
+from news import is_safe_to_trade, get_upcoming_news, format_news_alert, format_trade_blocked
 
 app = Flask(__name__)
 
@@ -36,6 +38,7 @@ time_warning_sent = False
 total_profit = 0.0
 daily_profit = 0.0
 current_day = None
+last_news_alert_time = None
 
 
 @app.route("/")
@@ -48,13 +51,39 @@ def home():
 # =====================================================
 
 def pnl_to_money(pnl_points, lot):
-    """نقاط → فلوس: 0.01 lot = $1/point"""
     return pnl_points * lot * 100
 
 
 def money_to_mad(usd):
-    """دولار → درهم (1 USD ≈ 10 MAD)"""
     return usd * 10
+
+
+# =====================================================
+# SEND NEWS ALERT (once per high-impact event)
+# =====================================================
+
+def check_and_send_news_alert():
+    """Send news alert 1 hour before high impact events"""
+    global last_news_alert_time
+
+    try:
+        upcoming = get_upcoming_news(hours=3)
+
+        for news in upcoming:
+            if news["impact"] != "High":
+                continue
+
+            # Alert 60 min before
+            if 55 <= news["minutes_until"] <= 65:
+                alert_key = f"{news['title']}_{news['date'].strftime('%Y%m%d%H%M')}"
+                if last_news_alert_time != alert_key:
+                    last_news_alert_time = alert_key
+                    msg = format_news_alert([news])
+                    if msg:
+                        send_signal(msg)
+                        print(f"News alert sent: {news['title']}")
+    except Exception as e:
+        print(f"News alert error: {e}")
 
 
 # =====================================================
@@ -74,7 +103,6 @@ def check_active_trade():
     if df5 is None:
         return
 
-    # PRE-CLOSE WARNING (5 min before)
     elapsed = (datetime.now() - datetime.fromisoformat(active_trade["entry_time"])).total_seconds() / 60
     remaining = MAX_TRADE_MINUTES - elapsed
 
@@ -131,7 +159,6 @@ def check_active_trade():
         send_signal(warning_msg)
         print(f"Pre-close warning sent ({remaining:.0f} min)")
 
-    # CHECK EXIT
     close_data = check_exit(active_trade, df5, df15)
 
     if close_data is None:
@@ -143,7 +170,6 @@ def check_active_trade():
         send_signal(close_msg)
         print(f"Close sent: {close_data['exit_type']} ({close_data['result']})")
 
-    # TP1/TP2 = partial, trade continues
     if close_data["exit_type"] == "TP1_HIT":
         print("TP1 hit - BreakEven, trade continues")
         active_trade["sl"] = active_trade["entry_price"]
@@ -155,7 +181,6 @@ def check_active_trade():
         active_trade["tp2_hit"] = True
         return
 
-    # FULL CLOSE - update profits
     pnl = close_data["pnl_points"]
     lot_used = active_trade.get("lot", LOT_START)
     pnl_usd = pnl_to_money(pnl, lot_used)
@@ -167,7 +192,6 @@ def check_active_trade():
     print(f"P&L: {pnl:+.2f} pts = ${pnl_usd:+.2f} | {pnl_mad:+.0f} MAD")
     print(f"Total: ${total_profit:+.2f} | Daily: ${daily_profit:+.2f}")
 
-    # Check tier upgrade
     old_tier = get_tier_info(total_profit - pnl_usd)
     new_tier = get_tier_info(total_profit)
     if new_tier["current_lot"] > old_tier["current_lot"]:
@@ -192,7 +216,6 @@ def check_active_trade():
 """)
         print(f"🎉 LOT UPGRADED: {old_tier['current_lot']} → {new_tier['current_lot']}")
 
-    # Check daily target
     if daily_profit >= DAILY_TARGET_USD and close_data["result"] in ("WIN", "PARTIAL_WIN"):
         send_signal(f"""
 🎯 <b>DAILY TARGET REACHED!</b>
@@ -229,7 +252,7 @@ def bot_loop():
     while True:
         for symbol in SYMBOLS:
             try:
-                # Reset daily profit at new day
+                # New day reset
                 today = date.today()
                 if current_day is None:
                     current_day = today
@@ -237,6 +260,9 @@ def bot_loop():
                     current_day = today
                     daily_profit = 0.0
                     print(f"New day - daily profit reset")
+
+                # Send news alerts for upcoming high-impact events
+                check_and_send_news_alert()
 
                 # CHECK ACTIVE TRADE
                 if active_trade is not None:
@@ -249,7 +275,7 @@ def bot_loop():
 
                 # CHECK DAILY TARGET
                 if daily_profit >= DAILY_TARGET_USD:
-                    print(f"Daily target reached (${daily_profit:.2f}/${DAILY_TARGET_USD}) - waiting for new day")
+                    print(f"Daily target reached (${daily_profit:.2f}/${DAILY_TARGET_USD})")
                     time.sleep(300)
                     continue
 
@@ -268,6 +294,25 @@ def bot_loop():
                 if signal is None:
                     print(f"{symbol}: No Signal")
                     continue
+
+                # ==============================
+                # NEWS FILTER - Check before entering
+                # ==============================
+                if USE_NEWS_FILTER:
+                    safe, news_reason, blocking = is_safe_to_trade()
+
+                    if not safe:
+                        print(f"{symbol}: Trade BLOCKED by news filter")
+                        print(f"  → {news_reason}")
+
+                        # Send blocked alert (don't spam - only once per blocking event)
+                        block_msg = format_trade_blocked(news_reason)
+                        send_signal(block_msg)
+
+                        # Set cooldown to avoid repeated alerts
+                        last_signal_time = datetime.now()
+                        time.sleep(300)  # Wait 5 min before checking again
+                        continue
 
                 # Cooldown
                 if last_signal_time is not None:
@@ -290,6 +335,20 @@ def bot_loop():
                 # TRADE INFO
                 trade = trade_info(signal, total_profit)
                 lot = trade["lot"]
+
+                # Get upcoming news for the signal message
+                upcoming = get_upcoming_news(hours=4)
+                news_section = ""
+                if upcoming:
+                    news_section = "\n📰 <b>Upcoming News</b> :\n"
+                    for n in upcoming[:3]:
+                        if n["impact"] == "High":
+                            icon = "🔴"
+                        else:
+                            icon = "🟡"
+                        mins = n["minutes_until"]
+                        if mins > 0:
+                            news_section += f"{icon} {n['title']} ({n['country']}) in {mins:.0f}min\n"
 
                 # SEND ENTRY SIGNAL
                 message = f"""
@@ -332,6 +391,7 @@ TP1 (+{TP1_POINTS}pts) → BreakEven
 TP2 (+{TP2_POINTS}pts) → Close 70%
 TP3 (+{TP3_POINTS}pts) → Close 100%
 ⏱️ → Auto close at {MAX_TRADE_MINUTES}min
+📰 → News filter: Active ✅
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -339,6 +399,8 @@ TP3 (+{TP3_POINTS}pts) → Close 100%
 Total: ${total_profit:+.2f} ({money_to_mad(total_profit):+.0f} MAD)
 Today: ${daily_profit:+.2f} / ${DAILY_TARGET_USD} target
 
+━━━━━━━━━━━━━━━━━━━━
+{news_section}
 ━━━━━━━━━━━━━━━━━━━━
 
 🤖 Bot tracking this trade
@@ -349,7 +411,6 @@ Today: ${daily_profit:+.2f} / ${DAILY_TARGET_USD} target
 """
                 send_signal(message)
 
-                # SAVE ACTIVE TRADE
                 active_trade = {
                     "signal": signal["signal"],
                     "entry_price": signal["price"],
@@ -388,16 +449,17 @@ if __name__ == "__main__":
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>Pair</b> : XAU/USD
-⏱️ <b>Timeframe</b> : M5 Entry / M15 Trend
-🧠 <b>Strategy</b> : SMC + Multi-Indicator
+📊 Pair : XAU/USD
+⏱️ Timeframe : M5 Entry / M15 Trend
+🧠 Strategy : SMC + Multi-Indicator
+📰 News Filter : {"✅ Active" if USE_NEWS_FILTER else "❌ Disabled"}
 
 ⚙️ <b>Settings</b> :
 • SL: {SL_POINTS} points (fixed)
-• TP1: {TP1_POINTS} pts → ${TP1_POINTS * 1} / {TP1_POINTS * 10} MAD
-• TP2: {TP2_POINTS} pts → ${TP2_POINTS * 1} / {TP2_POINTS * 10} MAD
-• TP3: {TP3_POINTS} pts → ${TP3_POINTS * 1} / {TP3_POINTS * 10} MAD
-• Max 6 trades/day | Max {MAX_TRADE_MINUTES}min duration
+• TP1: {TP1_POINTS} pts → ${TP1_POINTS} / {TP1_POINTS * 10} MAD
+• TP2: {TP2_POINTS} pts → ${TP2_POINTS} / {TP2_POINTS * 10} MAD
+• TP3: {TP3_POINTS} pts → ${TP3_POINTS} / {TP3_POINTS * 10} MAD
+• Max 6 trades/day | Max {MAX_TRADE_MINUTES}min
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -407,6 +469,15 @@ if __name__ == "__main__":
 • Current Tier: {tier['tier']} | Lot: {tier['current_lot']}
 
 🎯 <b>Daily Target</b> : ${DAILY_TARGET_USD} (≈{DAILY_TARGET_USD * 10} MAD)
+
+━━━━━━━━━━━━━━━━━━━━
+
+📰 <b>News Filter</b> :
+• Source: Forex Factory Economic Calendar
+• Blocks trades 30min before/after High impact
+• Blocks 15min for gold-related Medium impact
+• Sends alerts 1h before high-impact news
+• Caching: 30 min (avoids rate limits)
 
 ━━━━━━━━━━━━━━━━━━━━
 
