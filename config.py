@@ -58,12 +58,12 @@ MIN_CONFIDENCE = 85
 # =====================================================
 
 # SL: 25 نقطة (بين 20-30)
-SL_POINTS = 25
+SL_POINTS = 20
 
 # TP: ربح سريع للـ Win Rate العالية
-TP1_POINTS = 8     # $8 بـ 0.01 lot
-TP2_POINTS = 15    # $15 بـ 0.01 lot
-TP3_POINTS = 25    # $25 بـ 0.01 lot
+TP1_POINTS = 6     # $6 بـ 0.01 lot
+TP2_POINTS = 12    # $12 بـ 0.01 lot
+TP3_POINTS = 20    # $20 بـ 0.01 lot
 
 # =====================================================
 # CAPITAL MANAGEMENT - LOT PROGRESSION
