@@ -177,11 +177,8 @@ def calculate_confidence(
 # ==========================================
 
 def session_filter():
-    hour = datetime.utcnow().hour
-    # London + New York (7AM - 8PM UTC)
-    if 7 <= hour <= 20:
-        return True
-    return False
+    # 24/7 - Bot trades all sessions (London, NY, Asian)
+    return True
 
 
 # ==========================================
