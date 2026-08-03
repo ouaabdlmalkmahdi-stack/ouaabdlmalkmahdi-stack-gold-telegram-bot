@@ -51,7 +51,7 @@ RISK_REWARD = 3
 
 MAX_TRADES_PER_DAY = 6
 
-MIN_CONFIDENCE = 85
+MIN_CONFIDENCE = 80
 
 # =====================================================
 # FIXED SL / TP IN POINTS
