@@ -9,9 +9,12 @@ from config import API_KEY, TIMEFRAME
 BASE_URL = "https://api.twelvedata.com/time_series"
 
 # =====================================================
-# YAHOO FINANCE (Primary - Free, No Limits)
+# YAHOO FINANCE - PAXG-USD (Primary - Real Spot Gold Proxy)
 # =====================================================
-YF_SYMBOL = "GC=F"  # Gold Futures
+# PAXG (Pax Gold) is a token backed 1:1 by physical gold,
+# tracks real spot XAUUSD price much more closely than
+# GC=F (COMEX futures, which had a ~$55 premium gap).
+YF_SYMBOL = "PAXG-USD"
 
 # Timeframe mapping: Yahoo (period, interval)
 TF_MAP = {
@@ -32,11 +35,11 @@ except ImportError:
 # CACHE - Reduce API calls
 # =====================================================
 _cache = {}
-CACHE_TTL = 120  # 2 minutes
+CACHE_TTL = 60  # 1 minute (crypto data, refresh faster)
 
 
 def get_data_yahoo(symbol, timeframe="5min"):
-    """Fetch data from Yahoo Finance (free, no rate limits)."""
+    """Fetch data from Yahoo Finance PAXG-USD (spot gold proxy, free, no rate limits)."""
 
     if not YF_AVAILABLE:
         print("yfinance not installed")
@@ -76,7 +79,7 @@ def get_data_yahoo(symbol, timeframe="5min"):
 
 
 def get_data_twelvedata(symbol, timeframe=TIMEFRAME):
-    """Fetch data from Twelve Data API (fallback)."""
+    """Fetch data from Twelve Data API (fallback, real XAU/USD spot)."""
 
     cache_key = f"td_{symbol}_{timeframe}"
 
@@ -145,10 +148,10 @@ def get_data_twelvedata(symbol, timeframe=TIMEFRAME):
 
 
 # =====================================================
-# MAIN GET DATA - Yahoo First, Twelve Data Fallback
+# MAIN GET DATA - Yahoo (PAXG spot proxy) First, Twelve Data Fallback
 # =====================================================
 def get_data(symbol, timeframe=TIMEFRAME):
-    """Get market data: Yahoo Finance first (free), Twelve Data fallback."""
+    """Get market data: Yahoo PAXG-USD (real spot proxy) first, Twelve Data fallback."""
 
     # Check cache first
     cache_key = f"yf_{symbol}_{timeframe}"
@@ -158,7 +161,7 @@ def get_data(symbol, timeframe=TIMEFRAME):
         if age < CACHE_TTL:
             return df
 
-    # Try Yahoo Finance first (free, no limits)
+    # Try Yahoo Finance (PAXG spot proxy) first - free, no limits, tracks real spot
     if YF_AVAILABLE:
         df = get_data_yahoo(symbol, timeframe)
         if df is not None and len(df) >= 220:
@@ -168,5 +171,5 @@ def get_data(symbol, timeframe=TIMEFRAME):
         else:
             print(f"Yahoo Finance failed, trying Twelve Data...")
 
-    # Fallback to Twelve Data
+    # Fallback to Twelve Data (real XAU/USD spot, when it has credits)
     return get_data_twelvedata(symbol, timeframe)
