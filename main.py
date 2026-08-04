@@ -31,6 +31,7 @@ from memory import is_new_signal, reset_memory
 from risk import trade_info, get_tier_info
 from logger import save_trade, total_trades
 from news import is_safe_to_trade, get_upcoming_news, format_news_alert, format_trade_blocked
+from api_endpoints import register_api
 
 app = Flask(__name__)
 
@@ -49,6 +50,27 @@ current_day = None
 last_news_alert_time = None
 last_close_alert_key = None
 
+
+
+# =====================================================
+# API HELPER FUNCTIONS
+# =====================================================
+
+def get_active_trade():
+    return active_trade
+
+def set_active_trade(trade):
+    global active_trade
+    active_trade = trade
+
+def reset_trade_flags():
+    global time_warning_sent, loss_alert_sent, loss_urgent_sent
+    time_warning_sent = False
+    loss_alert_sent = False
+    loss_urgent_sent = False
+
+# Register API endpoints
+register_api(app, get_active_trade, set_active_trade, reset_trade_flags)
 
 @app.route("/")
 def home():
