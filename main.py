@@ -20,6 +20,9 @@ from config import (
     CLOSE_ALERT_ENABLED,
     CLOSE_TIME,
     ALERT_MINUTES_BEFORE,
+    LOSS_ALERT_ENABLED,
+    LOSS_ALERT_PERCENT,
+    LOSS_ALERT_URGENT,
 )
 from market import get_data
 from strategy import analyze, check_exit, format_close_signal
@@ -38,6 +41,8 @@ app = Flask(__name__)
 active_trade = None
 last_signal_time = None
 time_warning_sent = False
+loss_alert_sent = False        # تنبيه -50% من SL
+loss_urgent_sent = False       # تنبيه -75% من SL
 total_profit = 0.0
 daily_profit = 0.0
 current_day = None
@@ -186,11 +191,117 @@ def check_close_time_alert():
 
 
 # =====================================================
+# LOSS ALERT - تنبيه الخسارة
+# =====================================================
+
+def check_loss_alert(df5):
+    """
+    كيصيفط تنبيه منين توصل الخسارة لـ 50% و 75% من SL
+    """
+    global loss_alert_sent, loss_urgent_sent
+
+    if not LOSS_ALERT_ENABLED or active_trade is None or df5 is None:
+        return
+
+    try:
+        current_price = float(df5["close"].iloc[-1])
+        entry = active_trade["entry_price"]
+        lot = active_trade.get("lot", LOT_START)
+        direction = active_trade["signal"]
+
+        # حساب الخسارة بالنقاط
+        if direction == "BUY":
+            loss_pts = entry - current_price
+        else:
+            loss_pts = current_price - entry
+
+        # إلا الصفقة رابحة، نعادي التنبيهات (باش نصيفطو من جديد إلا رجع السوق للخسارة)
+        if loss_pts <= 0:
+            if loss_alert_sent or loss_urgent_sent:
+                print(f"Loss alert reset - trade positive again")
+            loss_alert_sent = False
+            loss_urgent_sent = False
+            return
+
+        # نسبة الخسارة من SL
+        loss_percent = (loss_pts / SL_POINTS) * 100
+
+        direction_ar = "شراء" if direction == "BUY" else "بيع"
+        pnl_pts = -loss_pts
+        pnl_usd = pnl_to_money(pnl_pts, lot)
+        pnl_mad = money_to_mad(pnl_usd)
+
+        # تنبيه -50% من SL (تحذير)
+        if loss_percent >= LOSS_ALERT_PERCENT and not loss_alert_sent:
+            loss_alert_sent = True
+            remaining_sl = SL_POINTS - loss_pts
+            remaining_usd = remaining_sl * lot * 100
+
+            msg = f"""⚠️ <b>تنبيه خسارة - {LOSS_ALERT_PERCENT}% من SL</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+
+💵 <b>السعر الحالي:</b> {current_price:.2f}$
+
+📊 <b>الخسارة:</b> {loss_pts:.2f} نقطة / {pnl_usd:.2f}$ / {pnl_mad:.0f} درهم
+
+🛑 <b>SL متبقي:</b> {remaining_sl:.2f} نقطة / {remaining_usd:.2f}$
+
+━━━━━━━━━━━━━━━━━━━━
+
+⚠️ <b>الصفقة ضعيفة!</b>
+📌 فكر تسد يدوياً قبل ما توصل لـ SL كامل
+📌 إلا بان ليك السوق ماشي مزيان، سد دابا
+📌 الخسارة دابا أقل من SL كامل
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+            send_signal(msg)
+            print(f"⚠️ Loss alert sent: -{loss_percent:.0f}% of SL")
+
+        # تنبيه -75% من SL (حرج)
+        if loss_percent >= LOSS_ALERT_URGENT and not loss_urgent_sent:
+            loss_urgent_sent = True
+            remaining_sl = SL_POINTS - loss_pts
+            remaining_usd = remaining_sl * lot * 100
+
+            msg = f"""🚨 <b>تنبيه حرج - {LOSS_ALERT_URGENT}% من SL</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+
+💵 <b>السعر الحالي:</b> {current_price:.2f}$
+
+📊 <b>الخسارة:</b> {loss_pts:.2f} نقطة / {pnl_usd:.2f}$ / {pnl_mad:.0f} درهم
+
+🛑 <b>SL متبقي:</b> {remaining_sl:.2f} نقطة / {remaining_usd:.2f}$
+
+━━━━━━━━━━━━━━━━━━━━
+
+🚨 <b>الوضع حرج!</b>
+📌 SL قريب بزاف!
+📌 سد دابا وضمن اللي بقا قبل ما تخسر SL كامل
+📌 كل نقطة كتنزل = كثير من الفلوس
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+            send_signal(msg)
+            print(f"🚨 Urgent loss alert sent: -{loss_percent:.0f}% of SL")
+
+    except Exception as e:
+        print(f"Loss alert error: {e}")
+
+
+# =====================================================
 # CHECK ACTIVE TRADE
 # =====================================================
 
 def check_active_trade():
     global active_trade, last_signal_time, time_warning_sent, total_profit, daily_profit
+    global loss_alert_sent, loss_urgent_sent
 
     if active_trade is None:
         return
@@ -204,6 +315,9 @@ def check_active_trade():
 
     elapsed = (datetime.now() - datetime.fromisoformat(active_trade["entry_time"])).total_seconds() / 60
     remaining = MAX_TRADE_MINUTES - elapsed
+
+    # ⚠️ تنبيه الخسارة - قبل كل شي
+    check_loss_alert(df5)
 
     if remaining <= 5 and remaining > 0 and not time_warning_sent:
         time_warning_sent = True
@@ -337,9 +451,12 @@ def check_active_trade():
 """)
         print(f"🎯 DAILY TARGET HIT: ${daily_profit:.2f}")
 
+    # إعادة تهيئة التنبيهات
     active_trade = None
     last_signal_time = datetime.now()
     time_warning_sent = False
+    loss_alert_sent = False
+    loss_urgent_sent = False
 
 
 # =====================================================
@@ -454,6 +571,7 @@ def bot_loop():
 ⏱️ → إغلاق تلقائي بعد {MAX_TRADE_MINUTES} دقيقة
 📰 → فلتر الأخبار: مفعل ✅
 ⏰ → تنبيه الإغلاق: {CLOSE_TIME} (كازابلانكا) ✅
+⚠️ → تنبيه الخسارة: -{LOSS_ALERT_PERCENT}% و -{LOSS_ALERT_URGENT}% من SL ✅
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -488,6 +606,8 @@ def bot_loop():
 
                 last_signal_time = datetime.now()
                 time_warning_sent = False
+                loss_alert_sent = False
+                loss_urgent_sent = False
 
                 save_trade(symbol, signal, trade)
                 print(f"{symbol}: Signal Sent | Lot: {lot} | Tier: {trade['tier']}")
@@ -514,6 +634,7 @@ if __name__ == "__main__":
 🧠 <b>الاستراتيجية:</b> SMC + مؤشرات متعددة
 📰 <b>فلتر الأخبار:</b> {"✅ مفعل" if USE_NEWS_FILTER else "❌ معطل"}
 ⏰ <b>تنبيه الإغلاق:</b> {CLOSE_TIME} (كازابلانكا) {"✅ مفعل" if CLOSE_ALERT_ENABLED else "❌ معطل"}
+⚠️ <b>تنبيه الخسارة:</b> -{LOSS_ALERT_PERCENT}% و -{LOSS_ALERT_URGENT}% من SL {"✅ مفعل" if LOSS_ALERT_ENABLED else "❌ معطل"}
 
 ⚙️ <b>الإعدادات:</b>
 • وقف الخسارة: {SL_POINTS} نقطة (ثابت)
@@ -537,6 +658,13 @@ if __name__ == "__main__":
 • وقت الإغلاق: {CLOSE_TIME} (كازابلانكا)
 • التنبيهات: {', '.join(str(m) + ' دقيقة' for m in ALERT_MINUTES_BEFORE)} قبل
 • كيوري P&L ديال الصفقة الحالية فـ كل تنبيه
+
+━━━━━━━━━━━━━━━━━━━━
+
+⚠️ <b>تنبيهات الخسارة:</b>
+• تنبيه أول عند -{LOSS_ALERT_PERCENT}% من SL → "الصفقة ضعيفة، فكر تسد"
+• تنبيه حرج عند -{LOSS_ALERT_URGENT}% من SL → "SL قريب، سد دابا!"
+• كيعاود التنبيه إلا رجع السوق للربح ومن بعد للخسارة
 
 ━━━━━━━━━━━━━━━━━━━━
 

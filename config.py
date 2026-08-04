@@ -185,3 +185,14 @@ SIGNAL_COOLDOWN_MINUTES = 10
 CLOSE_ALERT_ENABLED = True
 CLOSE_TIME = "22:00"          # وقت إغلاق الصفقات (كازابلانكا)
 ALERT_MINUTES_BEFORE = [60, 30, 15, 5]  # تنبيهات قبل 60, 30, 15, 5 دقيقة
+
+# =====================================================
+# LOSS ALERT - تنبيه الخسارة
+# =====================================================
+# البوت يصيفط تنبيه منين توصل الخسارة لـ نسبة معينة من SL
+# LOSS_ALERT_PERCENT = 50 → تنبيه عند -50% من SL (يعني -10$ من SL 20$)
+# LOSS_ALERT_PERCENT = 75 → تنبيه ثاني عند -75% من SL
+
+LOSS_ALERT_ENABLED = True
+LOSS_ALERT_PERCENT = 50   # تنبيه أول عند -50% من SL
+LOSS_ALERT_URGENT = 75    # تنبيه ثاني عند -75% من SL (حرج)
