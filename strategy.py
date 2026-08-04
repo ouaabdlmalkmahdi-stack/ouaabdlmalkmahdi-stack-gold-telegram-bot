@@ -133,40 +133,47 @@ def calculate_confidence(
 ):
     conf = 0
 
+    # Trend alignment: 20 points
     if buy_trend or sell_trend:
         conf += 20
 
+    # ADX strength: 20 points
     if adx_value >= ADX_MIN:
         conf += 20
 
+    # MACD alignment with trend: 10 points
     if buy_trend and macd_value > macd_signal:
         conf += 10
-
     if sell_trend and macd_value < macd_signal:
         conf += 10
 
+    # RSI in valid range: 10 points
     if BUY_RSI_MIN <= rsi_value <= BUY_RSI_MAX:
         conf += 10
-
     if SELL_RSI_MIN <= rsi_value <= SELL_RSI_MAX:
         conf += 10
 
+    # SMC signals: 5 points each
     if bos_buy or bos_sell:
         conf += 5
-
     if choch_buy or choch_sell:
         conf += 5
-
     if fvg_buy or fvg_sell:
         conf += 5
-
     if ob_buy or ob_sell:
         conf += 5
-
     if liq_buy or liq_sell:
         conf += 5
 
+    # Strong trend bonus: 5 points
     if adx_value >= 35:
+        conf += 5
+
+    # SMC reversal bonus: when trend is bearish but RSI is high (sell the bounce)
+    if sell_trend and rsi_value >= 60:
+        conf += 5
+    # SMC reversal bonus: when trend is bullish but RSI is low (buy the dip)
+    if buy_trend and rsi_value <= 40:
         conf += 5
 
     return min(conf, 100)
@@ -247,8 +254,9 @@ def analyze(df5, df15):
 
     # ==========================
     # BUY - FIXED POINTS
+    # SMC: Buy when trend is bullish AND (MACD bullish OR RSI is low = buy the dip)
     # ==========================
-    if buy_trend and m > ms:
+    if buy_trend and (m > ms or r <= 50):
         sl = price - SL_POINTS
         tp1 = price + TP1_POINTS
         tp2 = price + TP2_POINTS
@@ -272,8 +280,9 @@ def analyze(df5, df15):
 
     # ==========================
     # SELL - FIXED POINTS
+    # SMC: Sell when trend is bearish AND (MACD bearish OR RSI is high = sell the bounce)
     # ==========================
-    if sell_trend and m < ms:
+    if sell_trend and (m < ms or r >= 50):
         sl = price + SL_POINTS
         tp1 = price - TP1_POINTS
         tp2 = price - TP2_POINTS
@@ -366,164 +375,133 @@ def check_exit(trade, df5, df15):
                 "TP1 reached - Move SL to BreakEven",
                 elapsed_minutes, result="BREAK_EVEN", tp_level="TP1")
 
-    # 5. TIME LIMIT
-    if elapsed_minutes >= MAX_TRADE_MINUTES and elapsed_minutes >= MIN_TRADE_MINUTES:
-        return _build_close(trade, current_price, "TIME_LIMIT",
-            f"Time limit reached ({MAX_TRADE_MINUTES} min) - Close at market price",
-            elapsed_minutes, result="TIME_EXIT")
+    # 5. TIME EXIT
+    if elapsed_minutes >= MAX_TRADE_MINUTES:
+        if direction == "BUY":
+            pnl = current_price - entry
+        else:
+            pnl = entry - current_price
 
-    # 6. TREND REVERSAL (15min)
-    if CLOSE_ON_TREND_REVERSAL and df15 is not None:
-        try:
-            df15_calc = calculate_indicators(df15)
-            c15 = df15_calc.iloc[-1]
-            if direction == "BUY":
-                if c15["EMA20"] < c15["EMA50"]:
-                    return _build_close(trade, current_price, "TREND_REVERSAL",
-                        "Trend reversed on 15min - Close trade",
-                        elapsed_minutes, result="REVERSAL")
-            else:
-                if c15["EMA20"] > c15["EMA50"]:
-                    return _build_close(trade, current_price, "TREND_REVERSAL",
-                        "Trend reversed on 15min - Close trade",
-                        elapsed_minutes, result="REVERSAL")
-        except:
-            pass
+        result = "WIN" if pnl > 0 else "LOSS"
+        return _build_close(trade, current_price, "TIME_EXIT",
+            f"Max time ({MAX_TRADE_MINUTES}min) reached - Auto close",
+            elapsed_minutes, result=result)
 
-    # 7. MACD REVERSAL (optional - off by default)
+    # 6. TREND REVERSAL EXIT
+    if CLOSE_ON_TREND_REVERSAL:
+        buy_trend, sell_trend = trend_filter(df5, df15)
+
+        if direction == "BUY" and sell_trend:
+            pnl = current_price - entry
+            result = "WIN" if pnl > 0 else "LOSS"
+            return _build_close(trade, current_price, "TREND_REVERSAL",
+                "Trend reversed to SELL - Close trade",
+                elapsed_minutes, result=result)
+
+        if direction == "SELL" and buy_trend:
+            pnl = entry - current_price
+            result = "WIN" if pnl > 0 else "LOSS"
+            return _build_close(trade, current_price, "TREND_REVERSAL",
+                "Trend reversed to BUY - Close trade",
+                elapsed_minutes, result=result)
+
+    # 7. MACD REVERSAL EXIT
     if CLOSE_ON_MACD_REVERSAL:
-        try:
-            df5_calc = calculate_indicators(df5)
-            c5 = df5_calc.iloc[-1]
-            macd_now = float(c5["MACD"])
-            signal_now = float(c5["MACD_SIGNAL"])
-            if direction == "BUY" and macd_now < signal_now:
-                return _build_close(trade, current_price, "MACD_REVERSAL",
-                    "MACD crossed below Signal - Close trade",
-                    elapsed_minutes, result="REVERSAL")
-            elif direction == "SELL" and macd_now > signal_now:
-                return _build_close(trade, current_price, "MACD_REVERSAL",
-                    "MACD crossed above Signal - Close trade",
-                    elapsed_minutes, result="REVERSAL")
-        except:
-            pass
+        m = float(df5["MACD"].iloc[-1])
+        ms = float(df5["MACD_SIGNAL"].iloc[-1])
+
+        if direction == "BUY" and m < ms:
+            pnl = current_price - entry
+            result = "WIN" if pnl > 0 else "LOSS"
+            return _build_close(trade, current_price, "MACD_REVERSAL",
+                "MACD reversed bearish - Close trade",
+                elapsed_minutes, result=result)
+
+        if direction == "SELL" and m > ms:
+            pnl = entry - current_price
+            result = "WIN" if pnl > 0 else "LOSS"
+            return _build_close(trade, current_price, "MACD_REVERSAL",
+                "MACD reversed bullish - Close trade",
+                elapsed_minutes, result=result)
 
     return None
 
 
-# =====================================================
-# BUILD CLOSE DATA
-# =====================================================
+# ==========================================
+# BUILD CLOSE SIGNAL
+# ==========================================
 
-def _build_close(trade, current_price, exit_type, reason, elapsed_minutes, result="CLOSE", tp_level=None):
+def _build_close(trade, exit_price, exit_type, reason, elapsed, result="WIN", tp_level=None):
     direction = trade["signal"]
     entry = trade["entry_price"]
 
     if direction == "BUY":
-        pnl_points = current_price - entry
+        pnl_points = exit_price - entry
     else:
-        pnl_points = entry - current_price
-
-    pnl_percent = (pnl_points / entry) * 100 if entry != 0 else 0
+        pnl_points = entry - exit_price
 
     return {
         "exit_type": exit_type,
-        "direction": direction,
+        "exit_price": round(exit_price, 2),
         "entry_price": entry,
-        "current_price": round(current_price, 2),
-        "sl": trade["sl"],
-        "tp1": trade["tp1"],
-        "tp2": trade["tp2"],
-        "tp3": trade["tp3"],
-        "tp_level": tp_level,
-        "reason": reason,
-        "result": result,
-        "elapsed_minutes": round(elapsed_minutes, 1),
+        "signal": direction,
         "pnl_points": round(pnl_points, 2),
-        "pnl_percent": round(pnl_percent, 2),
-        "timestamp": datetime.now().isoformat(),
+        "reason": reason,
+        "elapsed_minutes": round(elapsed, 1),
+        "result": result,
+        "tp_level": tp_level
     }
 
 
-# =====================================================
-# FORMAT CLOSE SIGNAL FOR TELEGRAM
-# =====================================================
+# ==========================================
+# FORMAT CLOSE SIGNAL
+# ==========================================
 
 def format_close_signal(close_data):
     if close_data is None:
         return None
 
-    direction = close_data["direction"]
-    result = close_data["result"]
-    exit_type = close_data["exit_type"]
-
-    if result in ("WIN", "PARTIAL_WIN"):
-        icon = "✅"
-        result_text = "WIN"
-    elif result == "LOSS":
-        icon = "❌"
-        result_text = "LOSS"
-    elif result == "BREAK_EVEN":
-        icon = "⚠️"
-        result_text = "BREAK EVEN"
-    else:
-        icon = "⏱️"
-        result_text = "TIME EXIT"
-
     pnl = close_data["pnl_points"]
-    pnl_sign = "+" if pnl >= 0 else ""
-    pnl_str = f"{pnl_sign}{pnl:.2f}"
+    pnl_usd = pnl * 0.01 * 100
+    pnl_mad = pnl_usd * 10
 
-    pnl_pct = close_data["pnl_percent"]
-    pnl_pct_sign = "+" if pnl_pct >= 0 else ""
-    pnl_pct_str = f"{pnl_pct_sign}{pnl_pct:.2f}%"
+    sign = "+" if pnl >= 0 else ""
+    usd_sign = "+" if pnl_usd >= 0 else ""
+    mad_sign = "+" if pnl_mad >= 0 else ""
+
+    result_emoji = "✅" if pnl >= 0 else "❌"
 
     tp_info = ""
     if close_data.get("tp_level"):
-        tp_info = f"\n🎯 <b>TP Level</b> : {close_data['tp_level']}"
+        tp_info = f"\n\n🎯 <b>Target Hit:</b> {close_data['tp_level']}"
 
-    message = f"""
-{icon} <b>CLOSE SIGNAL - MEHDI GOLD AI PRO</b>
-
-━━━━━━━━━━━━━━━━━━━━
-
-📈 <b>Direction</b> : {direction}
-
-💵 <b>Entry Price</b> : {close_data['entry_price']}
-
-💵 <b>Close Price</b> : {close_data['current_price']}
+    msg = f"""
+{result_emoji} <b>CLOSE SIGNAL - MEHDI GOLD AI PRO</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📌 <b>Close Reason</b> :
-{close_data['reason']}
+📊 <b>Trade:</b> {close_data['signal']}
 
-📊 <b>Result</b> : {result_text}
+💵 <b>Entry:</b> {close_data['entry_price']}
 
-💰 <b>P&L</b> : {pnl_str} points ({pnl_pct_str})
+💸 <b>Exit:</b> {close_data['exit_price']}
 
-⏱️ <b>Duration</b> : {close_data['elapsed_minutes']:.0f} minutes{tp_info}
+📝 <b>Reason:</b> {close_data['reason']}
 
-━━━━━━━━━━━━━━━━━━━━
-
-🛑 <b>SL</b> : {close_data['sl']}
-
-🎯 <b>TP1</b> : {close_data['tp1']}
-
-🎯 <b>TP2</b> : {close_data['tp2']}
-
-🎯 <b>TP3</b> : {close_data['tp3']}
+⏱️ <b>Duration:</b> {close_data['elapsed_minutes']:.0f} min{tp_info}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-{icon} <b>{result_text}</b> | {exit_type}
+📊 <b>P&L:</b>
 
-🤖 Bot will look for new signals
+💵 {sign}{pnl:.2f} points
+
+💰 {usd_sign}{pnl_usd:.2f} USD
+
+🇲🇦 {mad_sign}{pnl_mad:.0f} MAD
 
 ━━━━━━━━━━━━━━━━━━━━
 
-⚠️ <i>Not financial advice - Always use SL</i>
-
-🤖 <b>Powered By MEHDI GOLD AI PRO</b>
+🤖 <b>MEHDI GOLD AI PRO</b>
 """
-    return message
+    return msg
