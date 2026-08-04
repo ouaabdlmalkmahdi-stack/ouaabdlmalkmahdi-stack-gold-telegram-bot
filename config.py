@@ -174,3 +174,14 @@ CLOSE_ON_MACD_REVERSAL = False
 CLOSE_ON_OPPOSITE_SIGNAL = False
 
 SIGNAL_COOLDOWN_MINUTES = 10
+
+# =====================================================
+# CLOSE TIME ALERTS - تنبيهات وقت الإغلاق
+# =====================================================
+# البوت يصيفط تنبيهات قبل وقت الإغلاق المحدد
+# CLOSE_TIME: الساعة لي غادي تسد فيها الصفقات (24h format, Casablanca time)
+# ALERT_MINUTES_BEFORE: تنبيه قبل دقائق من وقت الإغلاق
+
+CLOSE_ALERT_ENABLED = True
+CLOSE_TIME = "22:00"          # وقت إغلاق الصفقات (كازابلانكا)
+ALERT_MINUTES_BEFORE = [60, 30, 15, 5]  # تنبيهات قبل 60, 30, 15, 5 دقيقة

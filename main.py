@@ -2,7 +2,7 @@ import os
 import time
 import json
 from threading import Thread
-from datetime import datetime, date
+from datetime import datetime, date, timedelta
 from flask import Flask
 
 from config import (
@@ -17,6 +17,9 @@ from config import (
     DAILY_TARGET_USD,
     ACCOUNT_BALANCE,
     USE_NEWS_FILTER,
+    CLOSE_ALERT_ENABLED,
+    CLOSE_TIME,
+    ALERT_MINUTES_BEFORE,
 )
 from market import get_data
 from strategy import analyze, check_exit, format_close_signal
@@ -39,6 +42,7 @@ total_profit = 0.0
 daily_profit = 0.0
 current_day = None
 last_news_alert_time = None
+last_close_alert_key = None  # لتفادي تكرار تنبيه الإغلاق
 
 
 @app.route("/")
@@ -84,6 +88,114 @@ def check_and_send_news_alert():
                         print(f"News alert sent: {news['title']}")
     except Exception as e:
         print(f"News alert error: {e}")
+
+
+# =====================================================
+# CLOSE TIME ALERT - تنبيه وقت الإغلاق
+# =====================================================
+
+def check_close_time_alert():
+    """
+    يصيفط تنبيهات قبل وقت الإغلاق المحدد فـ config.py
+    ALERT_MINUTES_BEFORE = [60, 30, 15, 5] → تنبيه قبل 60, 30, 15, 5 دقيقة
+    """
+    global last_close_alert_key
+
+    if not CLOSE_ALERT_ENABLED:
+        return
+
+    try:
+        # الوقت الحالي (كازابلانكا = UTC+1)
+        now = datetime.now(timezone.utc) + timedelta(hours=1)
+        now_str = now.strftime("%H:%M")
+
+        # حساب وقت الإغلاق كـ datetime
+        close_h, close_m = map(int, CLOSE_TIME.split(":"))
+        close_dt = now.replace(hour=close_h, minute=close_m, second=0, microsecond=0)
+
+        # الفرق بالدقائق
+        diff_minutes = (close_dt - now).total_seconds() / 60
+
+        # إلا كنا قبل وقت الإغلاق
+        if diff_minutes < 0:
+            return
+
+        # نشوفو واش خاصنا نصيفطو تنبيه
+        for alert_min in ALERT_MINUTES_BEFORE:
+            # تنبيه إلا كنا بين alert_min و alert_min-1 دقيقة من الإغلاق
+            if alert_min - 1 <= diff_minutes <= alert_min + 0.5:
+                alert_key = f"close_alert_{now.strftime('%Y%m%d')}_{alert_min}"
+                if last_close_alert_key != alert_key:
+                    last_close_alert_key = alert_key
+
+                    # حساب P&L إلا كاينة صفقة
+                    pnl_text = ""
+                    if active_trade:
+                        df5 = get_data(SYMBOLS[0], "5min")
+                        if df5 is not None:
+                            current_price = float(df5["close"].iloc[-1])
+                            entry = active_trade["entry_price"]
+                            lot = active_trade.get("lot", LOT_START)
+
+                            if active_trade["signal"] == "BUY":
+                                pnl_pts = current_price - entry
+                            else:
+                                pnl_pts = entry - current_price
+
+                            pnl_usd = pnl_to_money(pnl_pts, lot)
+                            pnl_mad = money_to_mad(pnl_usd)
+                            sign = "+" if pnl_usd >= 0 else ""
+
+                            pnl_text = f"""
+━━━━━━━━━━━━━━━━━━━━
+
+📊 <b>الصفقة الحالية:</b>
+
+📈 {active_trade['signal']} @ {entry:.2f}$
+
+💵 السعر: {current_price:.2f}$
+
+💰 P&L: {sign}{pnl_usd:.2f}$ / {sign}{pnl_mad:.0f} درهم
+
+"""
+                    
+                    # رسالة التنبيه
+                    if alert_min >= 60:
+                        emoji = "⏰"
+                        urgency = "باقي وقت، حضر راسك"
+                    elif alert_min >= 30:
+                        emoji = "⏰"
+                        urgency = "قرب الوقت، تسدا"
+                    elif alert_min >= 15:
+                        emoji = "⚠️"
+                        urgency = "قرابت بزاف، سد دابا"
+                    else:
+                        emoji = "🚨"
+                        urgency = "سد فوراً! آخر فرصة"
+
+                    msg = f"""{emoji} <b>تنبيه وقت الإغلاق</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+🕐 <b>وقت الإغلاق:</b> {CLOSE_TIME} (كازابلانكا)
+
+⏳ <b>متبقي:</b> {alert_min} دقيقة
+
+📢 <b>{urgency}</b>
+{pnl_text}
+━━━━━━━━━━━━━━━━━━━━
+
+📌 سد صفقاتك قبل {CLOSE_TIME}
+📌 إلا السوق مهدد، سد حتى بـ خسارة صغيرة
+📌 إلا الصفقة رابحة، سد وضمن الأرباح
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+                    send_signal(msg)
+                    print(f"⏰ Close alert sent: {alert_min} min before {CLOSE_TIME}")
+                    break
+    except Exception as e:
+        print(f"Close time alert error: {e}")
 
 
 # =====================================================
@@ -264,6 +376,9 @@ def bot_loop():
                 # Send news alerts for upcoming high-impact events
                 check_and_send_news_alert()
 
+                # ⏰ تنبيه وقت الإغلاق
+                check_close_time_alert()
+
                 # CHECK ACTIVE TRADE
                 if active_trade is not None:
                     check_active_trade()
@@ -329,60 +444,33 @@ def bot_loop():
 
                 # Daily limit
                 if total_trades() >= 6:
-                    print(f"{symbol}: Daily limit (6/6)")
+                    print(f"{symbol}: Daily limit reached")
                     continue
 
-                # TRADE INFO
-                trade = trade_info(signal, total_profit)
-                lot = trade["lot"]
+                # ==============================
+                # EXECUTE TRADE
+                # ==============================
+                trade = trade_info(total_profit)
+                lot = trade["current_lot"]
 
-                # Get upcoming news for the signal message
-                upcoming = get_upcoming_news(hours=4)
-                news_section = ""
-                if upcoming:
-                    news_section = "\n📰 <b>Upcoming News</b> :\n"
-                    for n in upcoming[:3]:
-                        if n["impact"] == "High":
-                            icon = "🔴"
-                        else:
-                            icon = "🟡"
-                        mins = n["minutes_until"]
-                        if mins > 0:
-                            news_section += f"{icon} {n['title']} ({n['country']}) in {mins:.0f}min\n"
-
-                # SEND ENTRY SIGNAL
                 message = f"""
-🚨 <b>MEHDI GOLD AI PRO V4</b>
+🎯 <b>NEW SIGNAL - MEHDI GOLD AI PRO</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-💰 <b>PAIR</b> : {symbol}
+📊 <b>{symbol}</b> | M5 Entry / M15 Trend
+🕐 <b>Time:</b> {datetime.now().strftime("%H:%M")}
+🔔 <b>Signal:</b> {signal["signal"]}
+💵 <b>Price:</b> {signal["price"]}
+🛑 <b>SL:</b> {signal["sl"]} <b>(-{SL_POINTS}pts / -${SL_POINTS} / -{SL_POINTS * 10} MAD)</b>
 
-📈 <b>SIGNAL</b> : {signal["signal"]}
+🎯 <b>Take Profits:</b>
+• TP1: {signal["tp1"]} (+{TP1_POINTS}pts / +${TP1_POINTS})
+• TP2: {signal["tp2"]} (+{TP2_POINTS}pts / +${TP2_POINTS})
+• TP3: {signal["tp3"]} (+{TP3_POINTS}pts / +${TP3_POINTS})
 
-💵 <b>ENTRY</b> : {signal["price"]}
-
-━━━━━━━━━━━━━━━━━━━━
-
-🎯 <b>Take Profit</b> :
-
-TP1 : {signal["tp1"]} (+{TP1_POINTS}pts = ${trade["tp1_money"]} / {trade["tp1_mad"]:.0f} MAD)
-
-TP2 : {signal["tp2"]} (+{TP2_POINTS}pts = ${trade["tp2_money"]} / {trade["tp2_mad"]:.0f} MAD)
-
-TP3 : {signal["tp3"]} (+{TP3_POINTS}pts = ${trade["tp3_money"]} / {trade["tp3_mad"]:.0f} MAD)
-
-🛑 <b>Stop Loss</b> : {signal["sl"]} (-{SL_POINTS}pts = -${trade["sl_money"]} / -{trade["sl_mad"]:.0f} MAD)
-
-📊 <b>Confidence</b> : {signal["confidence"]}
-
-━━━━━━━━━━━━━━━━━━━━
-
-💼 <b>Capital</b> : ${ACCOUNT_BALANCE + total_profit:.2f}
-
-📦 <b>Lot Size</b> : {lot} (${trade["dollar_per_point"]:.0f}/point)
-
-📊 <b>Tier</b> : {trade["tier"]} → Next: {trade["next_lot"]} lot (+${trade["profit_to_next"]:.0f})
+📊 <b>Confidence:</b> {signal["confidence"]}
+📦 <b>Lot:</b> {lot} | Tier: {trade["tier"]}
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -392,6 +480,7 @@ TP2 (+{TP2_POINTS}pts) → Close 70%
 TP3 (+{TP3_POINTS}pts) → Close 100%
 ⏱️ → Auto close at {MAX_TRADE_MINUTES}min
 📰 → News filter: Active ✅
+⏰ → Close alert: {CLOSE_TIME} (Casa) ✅
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -399,8 +488,6 @@ TP3 (+{TP3_POINTS}pts) → Close 100%
 Total: ${total_profit:+.2f} ({money_to_mad(total_profit):+.0f} MAD)
 Today: ${daily_profit:+.2f} / ${DAILY_TARGET_USD} target
 
-━━━━━━━━━━━━━━━━━━━━
-{news_section}
 ━━━━━━━━━━━━━━━━━━━━
 
 🤖 Bot tracking this trade
@@ -453,6 +540,7 @@ if __name__ == "__main__":
 ⏱️ Timeframe : M5 Entry / M15 Trend
 🧠 Strategy : SMC + Multi-Indicator
 📰 News Filter : {"✅ Active" if USE_NEWS_FILTER else "❌ Disabled"}
+⏰ Close Alert : {CLOSE_TIME} (Casa) {"✅ Active" if CLOSE_ALERT_ENABLED else "❌ Disabled"}
 
 ⚙️ <b>Settings</b> :
 • SL: {SL_POINTS} points (fixed)
@@ -469,6 +557,13 @@ if __name__ == "__main__":
 • Current Tier: {tier['tier']} | Lot: {tier['current_lot']}
 
 🎯 <b>Daily Target</b> : ${DAILY_TARGET_USD} (≈{DAILY_TARGET_USD * 10} MAD)
+
+━━━━━━━━━━━━━━━━━━━━
+
+⏰ <b>Close Time Alerts</b> :
+• Close time: {CLOSE_TIME} (Casablanca)
+• Alerts: {', '.join(str(m) + 'min' for m in ALERT_MINUTES_BEFORE)} before
+• Shows current trade P&L in alert
 
 ━━━━━━━━━━━━━━━━━━━━
 
