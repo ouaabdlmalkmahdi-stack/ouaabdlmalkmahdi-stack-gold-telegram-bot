@@ -102,11 +102,11 @@ EMA_SLOW = 200
 
 RSI_PERIOD = 14
 
-BUY_RSI_MIN = 50
+BUY_RSI_MIN = 30
 BUY_RSI_MAX = 68
 
 SELL_RSI_MIN = 32
-SELL_RSI_MAX = 50
+SELL_RSI_MAX = 70
 
 # =====================================================
 # ATR (للفلترة فقط)
