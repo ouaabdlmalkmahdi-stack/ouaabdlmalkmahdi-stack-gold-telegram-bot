@@ -133,46 +133,45 @@ def calculate_confidence(
 ):
     conf = 0
 
-    # Trend alignment: 20 points
     if buy_trend or sell_trend:
         conf += 20
 
-    # ADX strength: 20 points
     if adx_value >= ADX_MIN:
         conf += 20
 
-    # MACD alignment with trend: 10 points
     if buy_trend and macd_value > macd_signal:
         conf += 10
+
     if sell_trend and macd_value < macd_signal:
         conf += 10
 
-    # RSI in valid range: 10 points
     if BUY_RSI_MIN <= rsi_value <= BUY_RSI_MAX:
         conf += 10
+
     if SELL_RSI_MIN <= rsi_value <= SELL_RSI_MAX:
         conf += 10
 
-    # SMC signals: 5 points each
     if bos_buy or bos_sell:
         conf += 5
+
     if choch_buy or choch_sell:
         conf += 5
+
     if fvg_buy or fvg_sell:
         conf += 5
+
     if ob_buy or ob_sell:
         conf += 5
+
     if liq_buy or liq_sell:
         conf += 5
 
-    # Strong trend bonus: 5 points
     if adx_value >= 35:
         conf += 5
 
-    # SMC reversal bonus: when trend is bearish but RSI is high (sell the bounce)
+    # SMC reversal bonus
     if sell_trend and rsi_value >= 60:
         conf += 5
-    # SMC reversal bonus: when trend is bullish but RSI is low (buy the dip)
     if buy_trend and rsi_value <= 40:
         conf += 5
 
@@ -184,7 +183,6 @@ def calculate_confidence(
 # ==========================================
 
 def session_filter():
-    # 24/7 - Bot trades all sessions (London, NY, Asian)
     return True
 
 
@@ -252,10 +250,7 @@ def analyze(df5, df15):
     if confidence < MIN_CONFIDENCE:
         return None
 
-    # ==========================
-    # BUY - FIXED POINTS
-    # SMC: Buy when trend is bullish AND (MACD bullish OR RSI is low = buy the dip)
-    # ==========================
+    # BUY
     if buy_trend and (m > ms or r <= 50):
         sl = price - SL_POINTS
         tp1 = price + TP1_POINTS
@@ -278,10 +273,7 @@ def analyze(df5, df15):
             }
         }
 
-    # ==========================
-    # SELL - FIXED POINTS
-    # SMC: Sell when trend is bearish AND (MACD bearish OR RSI is high = sell the bounce)
-    # ==========================
+    # SELL
     if sell_trend and (m < ms or r >= 50):
         sl = price + SL_POINTS
         tp1 = price - TP1_POINTS
@@ -334,45 +326,45 @@ def check_exit(trade, df5, df15):
     if direction == "BUY":
         if current_low <= trade["sl"]:
             return _build_close(trade, current_price, "SL_HIT",
-                "Stop Loss hit - Close trade at LOSS",
+                "وقف الخسارة لمس - إغلاق الصفقة خسارة",
                 elapsed_minutes, result="LOSS")
     else:
         if current_high >= trade["sl"]:
             return _build_close(trade, current_price, "SL_HIT",
-                "Stop Loss hit - Close trade at LOSS",
+                "وقف الخسارة لمس - إغلاق الصفقة خسارة",
                 elapsed_minutes, result="LOSS")
 
     # 2. TP3 - Close 100%
     if not trade.get("tp3_hit"):
         if direction == "BUY" and current_high >= trade["tp3"]:
             return _build_close(trade, current_price, "TP3_HIT",
-                "TP3 reached - Close trade 100% WIN",
+                "الهدف 3 تحقق - إغلاق 100% ربح",
                 elapsed_minutes, result="WIN", tp_level="TP3")
         elif direction == "SELL" and current_low <= trade["tp3"]:
             return _build_close(trade, current_price, "TP3_HIT",
-                "TP3 reached - Close trade 100% WIN",
+                "الهدف 3 تحقق - إغلاق 100% ربح",
                 elapsed_minutes, result="WIN", tp_level="TP3")
 
     # 3. TP2 - Close 70%
     if not trade.get("tp2_hit"):
         if direction == "BUY" and current_high >= trade["tp2"]:
             return _build_close(trade, current_price, "TP2_HIT",
-                "TP2 reached - Close 70% and move SL to BreakEven",
+                "الهدف 2 تحقق - إغلاق 70% ونقل SL لسعر الدخول",
                 elapsed_minutes, result="PARTIAL_WIN", tp_level="TP2")
         elif direction == "SELL" and current_low <= trade["tp2"]:
             return _build_close(trade, current_price, "TP2_HIT",
-                "TP2 reached - Close 70% and move SL to BreakEven",
+                "الهدف 2 تحقق - إغلاق 70% ونقل SL لسعر الدخول",
                 elapsed_minutes, result="PARTIAL_WIN", tp_level="TP2")
 
     # 4. TP1 - BreakEven
     if not trade.get("tp1_hit"):
         if direction == "BUY" and current_high >= trade["tp1"]:
             return _build_close(trade, current_price, "TP1_HIT",
-                "TP1 reached - Move SL to BreakEven",
+                "الهدف 1 تحقق - نقل SL لسعر الدخول",
                 elapsed_minutes, result="BREAK_EVEN", tp_level="TP1")
         elif direction == "SELL" and current_low <= trade["tp1"]:
             return _build_close(trade, current_price, "TP1_HIT",
-                "TP1 reached - Move SL to BreakEven",
+                "الهدف 1 تحقق - نقل SL لسعر الدخول",
                 elapsed_minutes, result="BREAK_EVEN", tp_level="TP1")
 
     # 5. TIME EXIT
@@ -384,7 +376,7 @@ def check_exit(trade, df5, df15):
 
         result = "WIN" if pnl > 0 else "LOSS"
         return _build_close(trade, current_price, "TIME_EXIT",
-            f"Max time ({MAX_TRADE_MINUTES}min) reached - Auto close",
+            f"الوقت الأقصى ({MAX_TRADE_MINUTES} دقيقة) - إغلاق تلقائي",
             elapsed_minutes, result=result)
 
     # 6. TREND REVERSAL EXIT
@@ -395,14 +387,14 @@ def check_exit(trade, df5, df15):
             pnl = current_price - entry
             result = "WIN" if pnl > 0 else "LOSS"
             return _build_close(trade, current_price, "TREND_REVERSAL",
-                "Trend reversed to SELL - Close trade",
+                "الاتجاه تبدل لبيع - إغلاق الصفقة",
                 elapsed_minutes, result=result)
 
         if direction == "SELL" and buy_trend:
             pnl = entry - current_price
             result = "WIN" if pnl > 0 else "LOSS"
             return _build_close(trade, current_price, "TREND_REVERSAL",
-                "Trend reversed to BUY - Close trade",
+                "الاتجاه تبدل لشراء - إغلاق الصفقة",
                 elapsed_minutes, result=result)
 
     # 7. MACD REVERSAL EXIT
@@ -414,14 +406,14 @@ def check_exit(trade, df5, df15):
             pnl = current_price - entry
             result = "WIN" if pnl > 0 else "LOSS"
             return _build_close(trade, current_price, "MACD_REVERSAL",
-                "MACD reversed bearish - Close trade",
+                "MACD تبدل هابط - إغلاق الصفقة",
                 elapsed_minutes, result=result)
 
         if direction == "SELL" and m > ms:
             pnl = entry - current_price
             result = "WIN" if pnl > 0 else "LOSS"
             return _build_close(trade, current_price, "MACD_REVERSAL",
-                "MACD reversed bullish - Close trade",
+                "MACD تبدل صاعد - إغلاق الصفقة",
                 elapsed_minutes, result=result)
 
     return None
@@ -473,32 +465,32 @@ def format_close_signal(close_data):
 
     tp_info = ""
     if close_data.get("tp_level"):
-        tp_info = f"\n\n🎯 <b>Target Hit:</b> {close_data['tp_level']}"
+        tp_info = f"\n\n🎯 <b>الهدف المحقق:</b> {close_data['tp_level']}"
 
     msg = f"""
-{result_emoji} <b>CLOSE SIGNAL - MEHDI GOLD AI PRO</b>
+{result_emoji} <b>إغلاق صفقة - MEHDI GOLD AI PRO</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>Trade:</b> {close_data['signal']}
+📊 <b>الصفقة:</b> {close_data['signal']}
 
-💵 <b>Entry:</b> {close_data['entry_price']}
+💵 <b>سعر الدخول:</b> {close_data['entry_price']}
 
-💸 <b>Exit:</b> {close_data['exit_price']}
+💸 <b>سعر الإغلاق:</b> {close_data['exit_price']}
 
-📝 <b>Reason:</b> {close_data['reason']}
+📝 <b>السبب:</b> {close_data['reason']}
 
-⏱️ <b>Duration:</b> {close_data['elapsed_minutes']:.0f} min{tp_info}
+⏱️ <b>المدة:</b> {close_data['elapsed_minutes']:.0f} دقيقة{tp_info}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>P&L:</b>
+📊 <b>الربح/الخسارة:</b>
 
-💵 {sign}{pnl:.2f} points
+💵 {sign}{pnl:.2f} نقطة
 
-💰 {usd_sign}{pnl_usd:.2f} USD
+💰 {usd_sign}{pnl_usd:.2f} دولار
 
-🇲🇦 {mad_sign}{pnl_mad:.0f} MAD
+🇲🇦 {mad_sign}{pnl_mad:.0f} درهم
 
 ━━━━━━━━━━━━━━━━━━━━
 

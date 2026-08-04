@@ -245,7 +245,7 @@ def format_news_alert(news_list):
     if not news_list:
         return None
 
-    msg = "📰 <b>ECONOMIC NEWS ALERT</b>\n\n━━━━━━━━━━━━━━━━━━━━\n\n"
+    msg = "📰 <b>تنبيه أخبار اقتصادية</b>\n\n━━━━━━━━━━━━━━━━━━━━\n\n"
 
     for n in news_list:
         if n["impact"] == "High":
@@ -258,20 +258,20 @@ def format_news_alert(news_list):
         minutes = n["minutes_until"]
 
         if minutes > 0:
-            time_str = f"in {minutes:.0f} min"
+            time_str = f"بعد {minutes:.0f} دقيقة"
         elif minutes == 0:
-            time_str = "NOW"
+            time_str = "دابا"
         else:
-            time_str = f"{abs(minutes):.0f} min ago"
+            time_str = f"منذ {abs(minutes):.0f} دقيقة"
 
         gold_tag = " 🥇" if n["gold_related"] else ""
 
         msg += f"{icon} <b>{n['title']}</b>{gold_tag}\n"
         msg += f"   🌍 {n['country']} | ⏱ {time_str}\n"
         if n["forecast"]:
-            msg += f"   📊 Forecast: {n['forecast']}"
+            msg += f"   📊 التوقع: {n['forecast']}"
             if n["previous"]:
-                msg += f" | Prev: {n['previous']}"
+                msg += f" | السابق: {n['previous']}"
             msg += "\n"
         msg += "\n"
 
@@ -287,22 +287,22 @@ def format_news_alert(news_list):
 
 def format_trade_blocked(reason):
     return f"""
-🚫 <b>TRADE BLOCKED - NEWS FILTER</b>
+🚫 <b>تم حظر الصفقة - فلتر الأخبار</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📰 <b>Blocking News</b> :
+📰 <b>الخبر المانع:</b>
 {reason}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-⚠️ <b>High impact news detected</b>
-🛑 Bot skips trades 30min before & after high impact news
-🛑 Bot skips 15min for gold-related medium impact
+⚠️ <b>خبر عالي التأثير تم رصده</b>
+🛑 البوت يحظر الصفقات 30 دقيقة قبل وبعد الأخبار العالية
+🛑 البوت يحظر 15 دقيقة للأخبار المتوسطة المتعلقة بالذهب
 
 ━━━━━━━━━━━━━━━━━━━━
 
-🤖 <b>MEHDI GOLD AI PRO - Safety First</b>
+🤖 <b>MEHDI GOLD AI PRO - السلامة أولاً</b>
 """
 
 
