@@ -9,12 +9,15 @@ from config import API_KEY, TIMEFRAME
 BASE_URL = "https://api.twelvedata.com/time_series"
 
 # =====================================================
-# YAHOO FINANCE - PAXG-USD (Primary - Real Spot Gold Proxy)
+# YAHOO FINANCE - Symbol Mapping
 # =====================================================
-# PAXG (Pax Gold) is a token backed 1:1 by physical gold,
-# tracks real spot XAUUSD price much more closely than
-# GC=F (COMEX futures, which had a ~$55 premium gap).
-YF_SYMBOL = "PAXG-USD"
+# PAXG (Pax Gold) = spot gold proxy (XAU/USD)
+# GBPUSD=X = GBP/USD forex pair
+
+YF_SYMBOL_MAP = {
+    "XAU/USD": "PAXG-USD",
+    "GBP/USD": "GBPUSD=X",
+}
 
 # Timeframe mapping: Yahoo (period, interval)
 TF_MAP = {
@@ -35,11 +38,11 @@ except ImportError:
 # CACHE - Reduce API calls
 # =====================================================
 _cache = {}
-CACHE_TTL = 60  # 1 minute (crypto data, refresh faster)
+CACHE_TTL = 60  # 1 minute
 
 
 def get_data_yahoo(symbol, timeframe="5min"):
-    """Fetch data from Yahoo Finance PAXG-USD (spot gold proxy, free, no rate limits)."""
+    """Fetch data from Yahoo Finance for the appropriate symbol."""
 
     if not YF_AVAILABLE:
         print("yfinance not installed")
@@ -47,12 +50,15 @@ def get_data_yahoo(symbol, timeframe="5min"):
 
     period, interval = TF_MAP.get(timeframe, ("5d", "5m"))
 
+    # Map our symbol to Yahoo ticker
+    yf_symbol = YF_SYMBOL_MAP.get(symbol, symbol.replace("/", ""))
+
     try:
-        ticker = yf.Ticker(YF_SYMBOL)
+        ticker = yf.Ticker(yf_symbol)
         hist = ticker.history(period=period, interval=interval)
 
         if hist.empty:
-            print(f"Yahoo: No data for {YF_SYMBOL} {timeframe}")
+            print(f"Yahoo: No data for {yf_symbol} {timeframe}")
             return None
 
         # Convert to our format (lowercase columns)
@@ -74,12 +80,12 @@ def get_data_yahoo(symbol, timeframe="5min"):
         return df
 
     except Exception as e:
-        print(f"Yahoo Finance Error: {e}")
+        print(f"Yahoo Finance Error ({symbol}): {e}")
         return None
 
 
 def get_data_twelvedata(symbol, timeframe=TIMEFRAME):
-    """Fetch data from Twelve Data API (fallback, real XAU/USD spot)."""
+    """Fetch data from Twelve Data API (fallback)."""
 
     cache_key = f"td_{symbol}_{timeframe}"
 
@@ -89,9 +95,12 @@ def get_data_twelvedata(symbol, timeframe=TIMEFRAME):
         if age < CACHE_TTL:
             return df
 
+    # Twelve Data uses different symbol format
+    td_symbol = symbol.replace("/", "")  # XAU/USD -> XAUUSD, GBP/USD -> GBPUSD
+
     url = (
         f"{BASE_URL}"
-        f"?symbol={symbol}"
+        f"?symbol={td_symbol}"
         f"&interval={timeframe}"
         f"&outputsize=300"
         f"&apikey={API_KEY}"
@@ -148,10 +157,10 @@ def get_data_twelvedata(symbol, timeframe=TIMEFRAME):
 
 
 # =====================================================
-# MAIN GET DATA - Yahoo (PAXG spot proxy) First, Twelve Data Fallback
+# MAIN GET DATA
 # =====================================================
 def get_data(symbol, timeframe=TIMEFRAME):
-    """Get market data: Yahoo PAXG-USD (real spot proxy) first, Twelve Data fallback."""
+    """Get market data: Yahoo Finance first, Twelve Data fallback."""
 
     # Check cache first
     cache_key = f"yf_{symbol}_{timeframe}"
@@ -161,7 +170,7 @@ def get_data(symbol, timeframe=TIMEFRAME):
         if age < CACHE_TTL:
             return df
 
-    # Try Yahoo Finance (PAXG spot proxy) first - free, no limits, tracks real spot
+    # Try Yahoo Finance first
     if YF_AVAILABLE:
         df = get_data_yahoo(symbol, timeframe)
         if df is not None and len(df) >= 220:
@@ -169,7 +178,7 @@ def get_data(symbol, timeframe=TIMEFRAME):
         elif df is not None:
             print(f"Yahoo: only {len(df)} candles (need 220+), trying Twelve Data...")
         else:
-            print(f"Yahoo Finance failed, trying Twelve Data...")
+            print(f"Yahoo Finance failed for {symbol}, trying Twelve Data...")
 
-    # Fallback to Twelve Data (real XAU/USD spot, when it has credits)
+    # Fallback to Twelve Data
     return get_data_twelvedata(symbol, timeframe)

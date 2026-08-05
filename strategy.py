@@ -17,12 +17,26 @@ from config import (
     BUY_RSI_MIN, BUY_RSI_MAX,
     SELL_RSI_MIN, SELL_RSI_MAX,
     SL_POINTS, TP1_POINTS, TP2_POINTS, TP3_POINTS,
+    SYMBOL_CONFIG,
     MIN_CONFIDENCE,
     MAX_TRADE_MINUTES, MIN_TRADE_MINUTES,
     CLOSE_ON_TREND_REVERSAL,
     CLOSE_ON_MACD_REVERSAL,
     CLOSE_ON_OPPOSITE_SIGNAL
 )
+
+
+# ==========================================
+# GET SYMBOL SL/TP
+# ==========================================
+
+def get_symbol_config(symbol):
+    """يرجع SL/TP حسب الزوج"""
+    if symbol in SYMBOL_CONFIG:
+        cfg = SYMBOL_CONFIG[symbol]
+        return cfg["sl_points"], cfg["tp1_points"], cfg["tp2_points"], cfg["tp3_points"]
+    # default: XAU/USD values
+    return SL_POINTS, TP1_POINTS, TP2_POINTS, TP3_POINTS
 
 
 # ==========================================
@@ -202,7 +216,7 @@ def market_filter(atr_value, adx_value):
 # MAIN ANALYZE (ENTRY SIGNAL)
 # ==========================================
 
-def analyze(df5, df15):
+def analyze(df5, df15, symbol="XAU/USD"):
     if df5 is None or df15 is None:
         return None
 
@@ -250,20 +264,26 @@ def analyze(df5, df15):
     if confidence < MIN_CONFIDENCE:
         return None
 
+    # نجيب SL/TP حسب الزوج
+    sl_pts, tp1_pts, tp2_pts, tp3_pts = get_symbol_config(symbol)
+
+    # تحديد عدد الخانات بعد الفاصلة حسب السعر
+    decimals = 2 if price > 100 else 5
+
     # BUY
     if buy_trend and (m > ms or r <= 50):
-        sl = price - SL_POINTS
-        tp1 = price + TP1_POINTS
-        tp2 = price + TP2_POINTS
-        tp3 = price + TP3_POINTS
+        sl = price - sl_pts
+        tp1 = price + tp1_pts
+        tp2 = price + tp2_pts
+        tp3 = price + tp3_pts
 
         return {
             "signal": "BUY",
-            "price": round(price, 2),
-            "sl": round(sl, 2),
-            "tp1": round(tp1, 2),
-            "tp2": round(tp2, 2),
-            "tp3": round(tp3, 2),
+            "price": round(price, decimals),
+            "sl": round(sl, decimals),
+            "tp1": round(tp1, decimals),
+            "tp2": round(tp2, decimals),
+            "tp3": round(tp3, decimals),
             "confidence": f"{confidence}%",
             "duration": "15-45 Minutes",
             "exit_plan": {
@@ -275,18 +295,18 @@ def analyze(df5, df15):
 
     # SELL
     if sell_trend and (m < ms or r >= 50):
-        sl = price + SL_POINTS
-        tp1 = price - TP1_POINTS
-        tp2 = price - TP2_POINTS
-        tp3 = price - TP3_POINTS
+        sl = price + sl_pts
+        tp1 = price - tp1_pts
+        tp2 = price - tp2_pts
+        tp3 = price - tp3_pts
 
         return {
             "signal": "SELL",
-            "price": round(price, 2),
-            "sl": round(sl, 2),
-            "tp1": round(tp1, 2),
-            "tp2": round(tp2, 2),
-            "tp3": round(tp3, 2),
+            "price": round(price, decimals),
+            "sl": round(sl, decimals),
+            "tp1": round(tp1, decimals),
+            "tp2": round(tp2, decimals),
+            "tp3": round(tp3, decimals),
             "confidence": f"{confidence}%",
             "duration": "15-45 Minutes",
             "exit_plan": {
@@ -367,61 +387,27 @@ def check_exit(trade, df5, df15):
                 "الهدف 1 تحقق - نقل SL لسعر الدخول",
                 elapsed_minutes, result="BREAK_EVEN", tp_level="TP1")
 
-    # 5. TIME EXIT
+    # 5. TIME LIMIT
     if elapsed_minutes >= MAX_TRADE_MINUTES:
-        if direction == "BUY":
-            pnl = current_price - entry
-        else:
-            pnl = entry - current_price
-
-        result = "WIN" if pnl > 0 else "LOSS"
         return _build_close(trade, current_price, "TIME_EXIT",
-            f"الوقت الأقصى ({MAX_TRADE_MINUTES} دقيقة) - إغلاق تلقائي",
-            elapsed_minutes, result=result)
+            f"الوقت انتهى ({MAX_TRADE_MINUTES} دقيقة) - إغلاق الصفقة",
+            elapsed_minutes, result="TIME_EXIT")
 
-    # 6. TREND REVERSAL EXIT
-    if CLOSE_ON_TREND_REVERSAL:
-        buy_trend, sell_trend = trend_filter(df5, df15)
-
-        if direction == "BUY" and sell_trend:
-            pnl = current_price - entry
-            result = "WIN" if pnl > 0 else "LOSS"
-            return _build_close(trade, current_price, "TREND_REVERSAL",
-                "الاتجاه تبدل لبيع - إغلاق الصفقة",
-                elapsed_minutes, result=result)
-
-        if direction == "SELL" and buy_trend:
-            pnl = entry - current_price
-            result = "WIN" if pnl > 0 else "LOSS"
-            return _build_close(trade, current_price, "TREND_REVERSAL",
-                "الاتجاه تبدل لشراء - إغلاق الصفقة",
-                elapsed_minutes, result=result)
-
-    # 7. MACD REVERSAL EXIT
-    if CLOSE_ON_MACD_REVERSAL:
-        m = float(df5["MACD"].iloc[-1])
-        ms = float(df5["MACD_SIGNAL"].iloc[-1])
-
-        if direction == "BUY" and m < ms:
-            pnl = current_price - entry
-            result = "WIN" if pnl > 0 else "LOSS"
-            return _build_close(trade, current_price, "MACD_REVERSAL",
-                "MACD تبدل هابط - إغلاق الصفقة",
-                elapsed_minutes, result=result)
-
-        if direction == "SELL" and m > ms:
-            pnl = entry - current_price
-            result = "WIN" if pnl > 0 else "LOSS"
-            return _build_close(trade, current_price, "MACD_REVERSAL",
-                "MACD تبدل صاعد - إغلاق الصفقة",
-                elapsed_minutes, result=result)
+    # 6. TREND REVERSAL
+    if CLOSE_ON_TREND_REVERSAL and df15 is not None:
+        df15i = calculate_indicators(df15)
+        c15 = df15i.iloc[-1]
+        if direction == "BUY" and c15["EMA20"] < c15["EMA50"]:
+            return _build_close(trade, current_price, "REVERSAL",
+                "انعكاس الاتجاه على 15min - إغلاق الصفقة",
+                elapsed_minutes, result="REVERSAL")
+        if direction == "SELL" and c15["EMA20"] > c15["EMA50"]:
+            return _build_close(trade, current_price, "REVERSAL",
+                "انعكاس الاتجاه على 15min - إغلاق الصفقة",
+                elapsed_minutes, result="REVERSAL")
 
     return None
 
-
-# ==========================================
-# BUILD CLOSE SIGNAL
-# ==========================================
 
 def _build_close(trade, exit_price, exit_type, reason, elapsed, result="WIN", tp_level=None):
     direction = trade["signal"]
@@ -434,20 +420,16 @@ def _build_close(trade, exit_price, exit_type, reason, elapsed, result="WIN", tp
 
     return {
         "exit_type": exit_type,
-        "exit_price": round(exit_price, 2),
+        "exit_price": round(exit_price, 5),
         "entry_price": entry,
         "signal": direction,
-        "pnl_points": round(pnl_points, 2),
+        "pnl_points": round(pnl_points, 5),
         "reason": reason,
         "elapsed_minutes": round(elapsed, 1),
         "result": result,
         "tp_level": tp_level
     }
 
-
-# ==========================================
-# FORMAT CLOSE SIGNAL
-# ==========================================
 
 def format_close_signal(close_data):
     if close_data is None:

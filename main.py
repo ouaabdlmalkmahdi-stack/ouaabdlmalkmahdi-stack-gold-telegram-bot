@@ -8,6 +8,7 @@ from flask import Flask, request, jsonify
 
 from config import (
     SYMBOLS,
+    SYMBOL_CONFIG,
     SLEEP_TIME,
     SEND_START_MESSAGE,
     MAX_TRADE_MINUTES,
@@ -681,7 +682,7 @@ def bot_loop():
                         print(f"{symbol}: No Data")
                         continue
 
-                    signal = analyze(df5, df15)
+                    signal = analyze(df5, df15, symbol)
 
                     if signal is None:
                         print(f"{symbol}: No Signal")
@@ -722,24 +723,51 @@ def bot_loop():
                     tier = get_tier_info(total_profit)
                     lot = tier["current_lot"]
 
-                    trade = trade_info(signal, lot, ACCOUNT_BALANCE + total_profit, total_profit)
+                    trade = trade_info(signal, total_profit)
                     save_trade(symbol, signal, trade)
 
                     direction_ar = "شراء" if signal["signal"] == "BUY" else "بيع"
+
+                    # تحديد عدد الخانات بعد الفاصلة حسب الزوج
+                    is_forex = symbol in SYMBOL_CONFIG and SYMBOL_CONFIG[symbol].get("pip_value", 1) < 1
+                    dec = 5 if is_forex else 2
+                    sym_cfg = SYMBOL_CONFIG.get(symbol, {})
+                    sl_pts_disp = sym_cfg.get("sl_points", SL_POINTS)
+                    tp1_pts_disp = sym_cfg.get("tp1_points", TP1_POINTS)
+                    tp2_pts_disp = sym_cfg.get("tp2_points", TP2_POINTS)
+                    tp3_pts_disp = sym_cfg.get("tp3_points", TP3_POINTS)
+
+                    # حساب القيمة بالدولار حسب نوع الزوج
+                    if is_forex:
+                        # Forex: 1 pip = 0.0001, 0.01 lot = $0.10/pip
+                        sl_usd = sl_pts_disp / 0.0001 * 0.10 * lot / 0.01
+                        tp1_usd = tp1_pts_disp / 0.0001 * 0.10 * lot / 0.01
+                        tp2_usd = tp2_pts_disp / 0.0001 * 0.10 * lot / 0.01
+                        tp3_usd = tp3_pts_disp / 0.0001 * 0.10 * lot / 0.01
+                        pts_unit = "pip"
+                    else:
+                        # Gold: 1 point = $1 with 0.01 lot
+                        sl_usd = sl_pts_disp * lot * 100
+                        tp1_usd = tp1_pts_disp * lot * 100
+                        tp2_usd = tp2_pts_disp * lot * 100
+                        tp3_usd = tp3_pts_disp * lot * 100
+                        pts_unit = "نقطة"
+
+                    sym_emoji = "🥇" if "XAU" in symbol else "🇬🇧"
 
                     msg = f"""🎯 <b>صفقة جديدة - MEHDI GOLD AI PRO</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>الزوج:</b> {symbol} | ⏱ 5 دقائق
+{sym_emoji} <b>الزوج:</b> {symbol} | ⏱ 5 دقائق
 🔔 <b>الإشارة:</b> {direction_ar} {"↗️" if signal["signal"] == "BUY" else "↘️"}
-💵 <b>سعر الدخول:</b> {signal['price']:.2f}$
-🛑 <b>وقف الخسارة:</b> {signal['sl']:.2f}$ (-{SL_POINTS} نقطة / -{SL_POINTS * lot * 100:.0f}$)
+💵 <b>سعر الدخول:</b> {signal['price']:.{dec}f}
+🛑 <b>وقف الخسارة:</b> {signal['sl']:.{dec}f} (-{sl_pts_disp} {pts_unit} / -{sl_usd:.2f}$)
 
 🎯 <b>أهداف الربح:</b>
-• الهدف 1: {signal['tp1']:.2f}$ (+{TP1_POINTS} نقطة / +{TP1_POINTS * lot * 100:.0f}$)
-• الهدف 2: {signal['tp2']:.2f}$ (+{TP2_POINTS} نقطة / +{TP2_POINTS * lot * 100:.0f}$)
-• الهدف 3: {signal['tp3']:.2f}$ (+{TP3_POINTS} نقطة / +{TP3_POINTS * lot * 100:.0f}$)
+• الهدف 1: {signal['tp1']:.{dec}f} (+{tp1_pts_disp} {pts_unit} / +{tp1_usd:.2f}$)
+• الهدف 2: {signal['tp2']:.{dec}f} (+{tp2_pts_disp} {pts_unit} / +{tp2_usd:.2f}$)
+• الهدف 3: {signal['tp3']:.{dec}f} (+{tp3_pts_disp} {pts_unit} / +{tp3_usd:.2f}$)
 
 📊 <b>نسبة الثقة:</b> {signal['confidence']}%
 📦 <b>حجم اللوت:</b> {lot} | المستوى: {tier['tier']}

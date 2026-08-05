@@ -14,12 +14,46 @@ CHAT_ID = os.getenv("CHAT_ID")
 API_KEY = os.getenv("API_KEY")
 
 # =====================================================
-# SYMBOL
+# SYMBOLS
 # =====================================================
 
 SYMBOLS = [
-    "XAU/USD"
+    "XAU/USD",
+    "GBP/USD"
 ]
+
+# =====================================================
+# PER-SYMBOL SL / TP SETTINGS
+# =====================================================
+# كل زوج عندو SL/TP مختلفين حيت السعر ديالو مختلف
+# XAU/USD: ~4000$ → SL=20$ (نقطة = 1$)
+# GBP/USD: ~1.27$ → SL=0.0020 (20 pip, 1 pip = 0.0001)
+
+SYMBOL_CONFIG = {
+    "XAU/USD": {
+        "sl_points": 20,      # $20 SL
+        "tp1_points": 6,      # $6 TP1
+        "tp2_points": 12,     # $12 TP2
+        "tp3_points": 20,     # $20 TP3
+        "pip_value": 1,       # 1 point = $1 بـ 0.01 lot
+    },
+    "GBP/USD": {
+        "sl_points": 0.0020,   # 20 pips SL = 0.0020
+        "tp1_points": 0.0006,   # 6 pips TP1
+        "tp2_points": 0.0012,   # 12 pips TP2
+        "tp3_points": 0.0020,   # 20 pips TP3
+        "pip_value": 0.0001,    # 1 pip = 0.0001
+    },
+}
+
+# =====================================================
+# DEFAULT SL / TP (للتوافق مع الكود القديم)
+# =====================================================
+
+SL_POINTS = 20
+TP1_POINTS = 6
+TP2_POINTS = 12
+TP3_POINTS = 20
 
 # =====================================================
 # TIMEFRAME
@@ -38,13 +72,11 @@ SLEEP_TIME = 60
 SEND_START_MESSAGE = True
 
 # =====================================================
-# RISK MANAGEMENT - FIXED POINTS SYSTEM
+# RISK MANAGEMENT
 # =====================================================
 
-# رأس المال البداية: $100
 ACCOUNT_BALANCE = 100
 
-# نسبة المخاطرة
 RISK_PERCENT = 2
 
 RISK_REWARD = 3
@@ -54,39 +86,19 @@ MAX_TRADES_PER_DAY = 6
 MIN_CONFIDENCE = 60
 
 # =====================================================
-# FIXED SL / TP IN POINTS
-# =====================================================
-
-# SL: 25 نقطة (بين 20-30)
-SL_POINTS = 20
-
-# TP: ربح سريع للـ Win Rate العالية
-TP1_POINTS = 6     # $6 بـ 0.01 lot
-TP2_POINTS = 12    # $12 بـ 0.01 lot
-TP3_POINTS = 20    # $20 بـ 0.01 lot
-
-# =====================================================
 # CAPITAL MANAGEMENT - LOT PROGRESSION
 # =====================================================
-# هدف: $100 → $200 → $300 ...
-# كل $50 ربح = +0.01 lot (باش نوصلو 0.02 و 0.03 بسرعة)
-#
-# Tier 1: $0   profit  → 0.01 lot ($1/point)
-# Tier 2: $50  profit  → 0.02 lot ($2/point)
-# Tier 3: $100 profit → 0.03 lot ($3/point)
-# Tier 4: $150 profit → 0.04 lot ($4/point)
-# Tier 5: $200 profit → 0.05 lot ($5/point)
 
-LOT_START = 0.01       # اللوت البداية
-LOT_STEP = 0.01        # خطوة الزيادة
-PROFIT_TO_UPGRADE = 50  # كل $50 ربح = +0.01 lot
+LOT_START = 0.01
+LOT_STEP = 0.01
+PROFIT_TO_UPGRADE = 50
 
 # =====================================================
 # DAILY TARGET
 # =====================================================
 
-DAILY_TARGET_USD = 20  # $20/يوم = 200 درهم
-DAILY_TARGET_POINTS = 20  # 20 نقطة = $20 بـ 0.01 lot
+DAILY_TARGET_USD = 20
+DAILY_TARGET_POINTS = 20
 
 # =====================================================
 # EMA
@@ -109,7 +121,7 @@ SELL_RSI_MIN = 32
 SELL_RSI_MAX = 70
 
 # =====================================================
-# ATR (للفلترة فقط)
+# ATR
 # =====================================================
 
 ATR_PERIOD = 14
@@ -176,23 +188,17 @@ CLOSE_ON_OPPOSITE_SIGNAL = False
 SIGNAL_COOLDOWN_MINUTES = 10
 
 # =====================================================
-# CLOSE TIME ALERTS - تنبيهات وقت الإغلاق
+# CLOSE TIME ALERTS
 # =====================================================
-# البوت يصيفط تنبيهات قبل وقت الإغلاق المحدد
-# CLOSE_TIME: الساعة لي غادي تسد فيها الصفقات (24h format, Casablanca time)
-# ALERT_MINUTES_BEFORE: تنبيه قبل دقائق من وقت الإغلاق
 
 CLOSE_ALERT_ENABLED = True
-CLOSE_TIME = "22:00"          # وقت إغلاق الصفقات (كازابلانكا)
-ALERT_MINUTES_BEFORE = [60, 30, 15, 5]  # تنبيهات قبل 60, 30, 15, 5 دقيقة
+CLOSE_TIME = "22:00"
+ALERT_MINUTES_BEFORE = [60, 30, 15, 5]
 
 # =====================================================
-# LOSS ALERT - تنبيه الخسارة
+# LOSS ALERT
 # =====================================================
-# البوت يصيفط تنبيه منين توصل الخسارة لـ نسبة معينة من SL
-# LOSS_ALERT_PERCENT = 50 → تنبيه عند -50% من SL (يعني -10$ من SL 20$)
-# LOSS_ALERT_PERCENT = 75 → تنبيه ثاني عند -75% من SL
 
 LOSS_ALERT_ENABLED = True
-LOSS_ALERT_PERCENT = 50   # تنبيه أول عند -50% من SL
-LOSS_ALERT_URGENT = 75    # تنبيه ثاني عند -75% من SL (حرج)
+LOSS_ALERT_PERCENT = 50
+LOSS_ALERT_URGENT = 75
