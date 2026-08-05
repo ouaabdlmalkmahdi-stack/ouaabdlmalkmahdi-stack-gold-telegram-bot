@@ -41,7 +41,34 @@ app = Flask(__name__)
 # STATE
 # =====================================================
 
-active_trade = None
+import os, json
+
+TRADE_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "active_trade.json")
+
+def save_active_trade(trade):
+    try:
+        with open(TRADE_FILE, "w") as f:
+            json.dump(trade, f, default=str)
+    except Exception as e:
+        print(f"Save trade error: {e}")
+
+def load_active_trade():
+    try:
+        if os.path.exists(TRADE_FILE):
+            with open(TRADE_FILE, "r") as f:
+                return json.load(f)
+    except Exception as e:
+        print(f"Load trade error: {e}")
+    return None
+
+def clear_active_trade():
+    try:
+        if os.path.exists(TRADE_FILE):
+            os.remove(TRADE_FILE)
+    except Exception as e:
+        print(f"Clear trade error: {e}")
+
+active_trade = load_active_trade()
 last_signal_time = None
 time_warning_sent = False
 loss_alert_sent = False
@@ -422,6 +449,7 @@ def check_active_trade():
         daily_profit += pnl_usd
         total_profit += pnl_usd
         active_trade = None
+        clear_active_trade()
         time_warning_sent = False
         loss_alert_sent = False
         loss_urgent_sent = False
@@ -555,6 +583,7 @@ def check_active_trade():
             send_signal(msg)
 
             active_trade = None
+            clear_active_trade()
             time_warning_sent = False
             loss_alert_sent = False
             loss_urgent_sent = False
@@ -604,6 +633,7 @@ def check_active_trade():
         daily_profit += pnl_usd
         total_profit += pnl_usd
         active_trade = None
+        clear_active_trade()
         time_warning_sent = False
         loss_alert_sent = False
         loss_urgent_sent = False
@@ -629,6 +659,7 @@ def check_active_trade():
             total_profit += pnl_usd
 
             active_trade = None
+            clear_active_trade()
             time_warning_sent = False
             loss_alert_sent = False
             loss_urgent_sent = False
@@ -806,6 +837,7 @@ def bot_loop():
 
                     last_signal_time = datetime.now()
                     time_warning_sent = False
+                    save_active_trade(active_trade)
                     loss_alert_sent = False
                     loss_urgent_sent = False
 
