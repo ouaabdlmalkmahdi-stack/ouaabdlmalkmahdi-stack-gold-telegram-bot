@@ -1,9 +1,10 @@
 import os
 import time
 import json
+import traceback
 from threading import Thread
 from datetime import datetime, date, timedelta, timezone
-from flask import Flask
+from flask import Flask, request, jsonify
 
 from config import (
     SYMBOLS,
@@ -42,14 +43,15 @@ app = Flask(__name__)
 active_trade = None
 last_signal_time = None
 time_warning_sent = False
-loss_alert_sent = False        # تنبيه -50% من SL
-loss_urgent_sent = False       # تنبيه -75% من SL
+loss_alert_sent = False
+loss_urgent_sent = False
 total_profit = 0.0
 daily_profit = 0.0
 current_day = None
 last_news_alert_time = None
 last_close_alert_key = None
-
+bot_errors = 0
+last_error_time = None
 
 
 # =====================================================
@@ -71,6 +73,7 @@ def reset_trade_flags():
 
 # Register API endpoints
 register_api(app, get_active_trade, set_active_trade, reset_trade_flags)
+
 
 @app.route("/")
 def home():
@@ -217,9 +220,6 @@ def check_close_time_alert():
 # =====================================================
 
 def check_loss_alert(df5):
-    """
-    كيصيفط تنبيه منين توصل الخسارة لـ 50% و 75% من SL
-    """
     global loss_alert_sent, loss_urgent_sent
 
     if not LOSS_ALERT_ENABLED or active_trade is None or df5 is None:
@@ -231,13 +231,11 @@ def check_loss_alert(df5):
         lot = active_trade.get("lot", LOT_START)
         direction = active_trade["signal"]
 
-        # حساب الخسارة بالنقاط
         if direction == "BUY":
             loss_pts = entry - current_price
         else:
             loss_pts = current_price - entry
 
-        # إلا الصفقة رابحة، نعادي التنبيهات (باش نصيفطو من جديد إلا رجع السوق للخسارة)
         if loss_pts <= 0:
             if loss_alert_sent or loss_urgent_sent:
                 print(f"Loss alert reset - trade positive again")
@@ -245,7 +243,6 @@ def check_loss_alert(df5):
             loss_urgent_sent = False
             return
 
-        # نسبة الخسارة من SL
         loss_percent = (loss_pts / SL_POINTS) * 100
 
         direction_ar = "شراء" if direction == "BUY" else "بيع"
@@ -253,7 +250,6 @@ def check_loss_alert(df5):
         pnl_usd = pnl_to_money(pnl_pts, lot)
         pnl_mad = money_to_mad(pnl_usd)
 
-        # تنبيه -50% من SL (تحذير)
         if loss_percent >= LOSS_ALERT_PERCENT and not loss_alert_sent:
             loss_alert_sent = True
             remaining_sl = SL_POINTS - loss_pts
@@ -283,7 +279,6 @@ def check_loss_alert(df5):
             send_signal(msg)
             print(f"⚠️ Loss alert sent: -{loss_percent:.0f}% of SL")
 
-        # تنبيه -75% من SL (حرج)
         if loss_percent >= LOSS_ALERT_URGENT and not loss_urgent_sent:
             loss_urgent_sent = True
             remaining_sl = SL_POINTS - loss_pts
@@ -338,7 +333,7 @@ def check_active_trade():
     elapsed = (datetime.now() - datetime.fromisoformat(active_trade["entry_time"])).total_seconds() / 60
     remaining = MAX_TRADE_MINUTES - elapsed
 
-    # ⚠️ تنبيه الخسارة - قبل كل شي
+    # ⚠️ تنبيه الخسارة
     check_loss_alert(df5)
 
     if remaining <= 5 and remaining > 0 and not time_warning_sent:
@@ -357,296 +352,486 @@ def check_active_trade():
         lot = active_trade.get("lot", LOT_START)
         current_usd = pnl_to_money(current_pnl, lot)
         current_mad = money_to_mad(current_usd)
+        sign = "+" if current_usd >= 0 else ""
 
-        pnl_sign = "+" if current_pnl >= 0 else ""
-        usd_sign = "+" if current_usd >= 0 else ""
-        mad_sign = "+" if current_mad >= 0 else ""
+        direction_ar = "شراء" if active_trade["signal"] == "BUY" else "بيع"
 
-        direction = "شراء" if active_trade["signal"] == "BUY" else "بيع"
-
-        warning_msg = f"""
-⚠️ <b>تنبيه قبل الإغلاق - 5 دقائق</b>
+        msg = f"""⏰ <b>تنبيه وقت - الصفقة قرب الإغلاق</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📈 <b>الصفقة:</b> {direction}
+📈 <b>الصفقة:</b> {direction_ar} @ {active_trade['entry_price']:.2f}$
 
-💵 <b>سعر الدخول:</b> {active_trade['entry_price']}
+⏳ <b>متبقي:</b> {remaining:.0f} دقيقة
 
-⏱️ <b>المدة:</b> {elapsed:.0f} دقيقة
-
-⏳ <b>المتبقي:</b> {remaining:.0f} دقيقة
+💰 <b>P&L:</b> {sign}{current_usd:.2f}$ / {sign}{current_mad:.0f} درهم
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>الربح/الخسارة:</b>
-
-💵 {pnl_sign}{current_pnl:.2f} نقطة
-
-💰 {usd_sign}{current_usd:.2f} دولار
-
-🇲🇦 {mad_sign}{current_mad:.0f} درهم
-
-━━━━━━━━━━━━━━━━━━━━
-
-📌 إغلاق تلقائي بعد {remaining:.0f} دقيقة
+📌 البوت غادي يسد الصفقة تلقائياً
+📌 إلا الصفقة رابحة، فكر تسد يدوياً
+📌 إلا خاسرة، سد قبل ما توصل لـ SL
 
 🤖 <b>MEHDI GOLD AI PRO</b>
 """
-        send_signal(warning_msg)
-        print(f"Pre-close warning sent ({remaining:.0f} min)")
+        send_signal(msg)
 
-    close_data = check_exit(active_trade, df5, df15)
+    # Check TP/SL
+    current_price = float(df5["close"].iloc[-1])
+    entry = active_trade["entry_price"]
+    sl = active_trade["sl"]
+    tp1 = active_trade["tp1"]
+    tp2 = active_trade["tp2"]
+    tp3 = active_trade["tp3"]
 
-    if close_data is None:
-        print(f"Active: {active_trade['signal']} | {elapsed:.1f}min | {remaining:.0f}min left")
-        return
+    lot = active_trade.get("lot", LOT_START)
+    direction = active_trade["signal"]
+    direction_ar = "شراء" if direction == "BUY" else "بيع"
 
-    close_msg = format_close_signal(close_data)
-    if close_msg:
-        send_signal(close_msg)
-        print(f"Close sent: {close_data['exit_type']} ({close_data['result']})")
+    # SL Hit
+    sl_hit = False
+    if direction == "BUY" and current_price <= sl:
+        sl_hit = True
+    elif direction == "SELL" and current_price >= sl:
+        sl_hit = True
 
-    if close_data["exit_type"] == "TP1_HIT":
-        print("TP1 hit - BreakEven, trade continues")
-        active_trade["sl"] = active_trade["entry_price"]
-        active_trade["tp1_hit"] = True
-        return
-    elif close_data["exit_type"] == "TP2_HIT":
-        print("TP2 hit - 70% closed, trailing 30%")
-        active_trade["sl"] = active_trade["entry_price"]
-        active_trade["tp2_hit"] = True
-        return
+    if sl_hit:
+        pnl_pts = sl - entry if direction == "BUY" else entry - sl
+        pnl_usd = pnl_to_money(pnl_pts, lot)
+        pnl_mad = money_to_mad(pnl_usd)
 
-    pnl = close_data["pnl_points"]
-    lot_used = active_trade.get("lot", LOT_START)
-    pnl_usd = pnl_to_money(pnl, lot_used)
-    pnl_mad = money_to_mad(pnl_usd)
-
-    total_profit += pnl_usd
-    daily_profit += pnl_usd
-
-    print(f"P&L: {pnl:+.2f} pts = ${pnl_usd:+.2f} | {pnl_mad:+.0f} MAD")
-    print(f"Total: ${total_profit:+.2f} | Daily: ${daily_profit:+.2f}")
-
-    old_tier = get_tier_info(total_profit - pnl_usd)
-    new_tier = get_tier_info(total_profit)
-    if new_tier["current_lot"] > old_tier["current_lot"]:
-        send_signal(f"""
-🎉 <b>ترقية اللوت!</b>
+        msg = f"""🛑 <b>تلمس SL - صفقة تسدات</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📦 <b>اللوت القديم:</b> {old_tier['current_lot']}
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+💵 <b>سعر الإغلاق:</b> {sl:.2f}$
 
-📦 <b>اللوت الجديد:</b> {new_tier['current_lot']}
-
-💰 <b>إجمالي الربح:</b> ${total_profit:+.2f}
-
-🇲🇦 <b>الربح بالدرهم:</b> {money_to_mad(total_profit):+.0f}
+📊 <b>الخسارة:</b> {pnl_usd:.2f}$ / {pnl_mad:.0f} درهم
 
 ━━━━━━━━━━━━━━━━━━━━
 
-🚀 ترقيت! اللوت التالي: {new_tier['next_lot']}
+❌ الصفقة خسرت
+💪 تعافى وانتظر فرصة جديدة
 
 🤖 <b>MEHDI GOLD AI PRO</b>
-""")
-        print(f"🎉 LOT UPGRADED: {old_tier['current_lot']} → {new_tier['current_lot']}")
+"""
+        send_signal(msg)
 
-    if daily_profit >= DAILY_TARGET_USD and close_data["result"] in ("WIN", "PARTIAL_WIN"):
-        send_signal(f"""
-🎯 <b>تم تحقيق هدف اليوم!</b>
+        daily_profit += pnl_usd
+        total_profit += pnl_usd
+        active_trade = None
+        time_warning_sent = False
+        loss_alert_sent = False
+        loss_urgent_sent = False
+        last_signal_time = datetime.now()
+        return
+
+    # TP checks
+    tp1_hit = active_trade.get("tp1_hit", False)
+    tp2_hit = active_trade.get("tp2_hit", False)
+    tp3_hit = active_trade.get("tp3_hit", False)
+
+    if not tp1_hit:
+        tp1_reached = False
+        if direction == "BUY" and current_price >= tp1:
+            tp1_reached = True
+        elif direction == "SELL" and current_price <= tp1:
+            tp1_reached = True
+
+        if tp1_reached:
+            active_trade["tp1_hit"] = True
+            tp1_hit = True
+
+            pnl_pts = tp1 - entry if direction == "BUY" else entry - tp1
+            pnl_usd = pnl_to_money(pnl_pts, lot)
+            pnl_mad = money_to_mad(pnl_usd)
+
+            msg = f"""✅ <b>الهدف 1 - TP1</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-💰 <b>ربح اليوم:</b> ${daily_profit:+.2f}
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+💵 <b>السعر:</b> {current_price:.2f}$
 
-🇲🇦 <b>بالدرهم:</b> {money_to_mad(daily_profit):+.0f}
+🎯 <b>الهدف 1:</b> {tp1:.2f}$
 
-🎯 <b>الهدف كان:</b> ${DAILY_TARGET_USD}
+💰 <b>الربح:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} درهم
 
 ━━━━━━━━━━━━━━━━━━━━
 
-✅ <b>تحقق هدف اليوم!</b>
+📌 SL نقل لسعر الدخول (Break Even)
+📌 البوت كيتم متابعة الهدف 2 و 3
 
 🤖 <b>MEHDI GOLD AI PRO</b>
-""")
-        print(f"🎯 DAILY TARGET HIT: ${daily_profit:.2f}")
+"""
+            send_signal(msg)
 
-    # إعادة تهيئة التنبيهات
-    active_trade = None
-    last_signal_time = datetime.now()
-    time_warning_sent = False
-    loss_alert_sent = False
-    loss_urgent_sent = False
+            # Move SL to break even
+            if direction == "BUY":
+                active_trade["sl"] = entry
+            else:
+                active_trade["sl"] = entry
+
+    if not tp2_hit and tp1_hit:
+        tp2_reached = False
+        if direction == "BUY" and current_price >= tp2:
+            tp2_reached = True
+        elif direction == "SELL" and current_price <= tp2:
+            tp2_reached = True
+
+        if tp2_reached:
+            active_trade["tp2_hit"] = True
+            tp2_hit = True
+
+            pnl_pts = tp2 - entry if direction == "BUY" else entry - tp2
+            pnl_usd = pnl_to_money(pnl_pts, lot)
+            pnl_mad = money_to_mad(pnl_usd)
+
+            daily_profit += pnl_usd
+            total_profit += pnl_usd
+
+            msg = f"""🎯 <b>الهدف 2 - TP2</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+💵 <b>السعر:</b> {current_price:.2f}$
+
+🎯 <b>الهدف 2:</b> {tp2:.2f}$
+
+💰 <b>الربح:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} درهم
+
+📊 <b>إجمالي اليوم:</b> {daily_profit:.2f}$
+
+━━━━━━━━━━━━━━━━━━━━
+
+✅ ربح ممتاز!
+📌 البوت كيتم متابعة الهدف 3
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+            send_signal(msg)
+
+    if not tp3_hit and tp2_hit:
+        tp3_reached = False
+        if direction == "BUY" and current_price >= tp3:
+            tp3_reached = True
+        elif direction == "SELL" and current_price <= tp3:
+            tp3_reached = True
+
+        if tp3_reached:
+            active_trade["tp3_hit"] = True
+            tp3_hit = True
+
+            pnl_pts = tp3 - entry if direction == "BUY" else entry - tp3
+            pnl_usd = pnl_to_money(pnl_pts, lot)
+            pnl_mad = money_to_mad(pnl_usd)
+
+            daily_profit += pnl_usd
+            total_profit += pnl_usd
+
+            msg = f"""🏆 <b>الهدف 3 - TP3 - ربح كامل!</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+💵 <b>السعر:</b> {current_price:.2f}$
+
+🏆 <b>الهدف 3:</b> {tp3:.2f}$
+
+💰 <b>الربح:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} درهم
+
+📊 <b>إجمالي اليوم:</b> {daily_profit:.2f}$
+
+━━━━━━━━━━━━━━━━━━━━
+
+🎉 ربح كامل! صفقة مثالية
+✅ الصفقة تسدات تلقائياً
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+            send_signal(msg)
+
+            active_trade = None
+            time_warning_sent = False
+            loss_alert_sent = False
+            loss_urgent_sent = False
+            last_signal_time = datetime.now()
+            return
+
+    # Max time - close trade
+    if remaining <= 0:
+        pnl_pts = 0
+        if direction == "BUY":
+            pnl_pts = current_price - entry
+        else:
+            pnl_pts = entry - current_price
+
+        pnl_usd = pnl_to_money(pnl_pts, lot)
+        pnl_mad = money_to_mad(pnl_usd)
+        sign = "+" if pnl_usd >= 0 else ""
+
+        if tp1_hit and not tp2_hit:
+            close_reason = "انتهى الوقت - TP1 تحقق"
+        elif tp2_hit and not tp3_hit:
+            close_reason = "انتهى الوقت - TP2 تحقق"
+        elif tp3_hit:
+            close_reason = "انتهى الوقت - TP3 تحقق"
+        else:
+            close_reason = "انتهى الوقت"
+
+        msg = f"""⏰ <b>إغلاق الصفقة - {close_reason}</b>
+
+━━━━━━━━━━━━━━━━━━━━
+
+📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+💵 <b>سعر الإغلاق:</b> {current_price:.2f}$
+
+💰 <b>P&L:</b> {sign}{pnl_usd:.2f}$ / {sign}{pnl_mad:.0f} درهم
+
+📊 <b>إجمالي اليوم:</b> {daily_profit + pnl_usd:.2f}$
+
+━━━━━━━━━━━━━━━━━━━━
+
+📌 الصفقة تسدات بعد {MAX_TRADE_MINUTES} دقيقة
+
+🤖 <b>MEHDI GOLD AI PRO</b>
+"""
+        send_signal(msg)
+
+        daily_profit += pnl_usd
+        total_profit += pnl_usd
+        active_trade = None
+        time_warning_sent = False
+        loss_alert_sent = False
+        loss_urgent_sent = False
+        last_signal_time = datetime.now()
+        return
+
+    # Check trend reversal exit
+    if df15 is not None:
+        exit_signal = check_exit(df5, df15, active_trade)
+        if exit_signal:
+            close_msg = format_close_signal(active_trade, exit_signal, current_price, pnl_to_money, money_to_mad, lot)
+            if close_msg:
+                send_signal(close_msg)
+
+            pnl_pts = 0
+            if direction == "BUY":
+                pnl_pts = current_price - entry
+            else:
+                pnl_pts = entry - current_price
+
+            pnl_usd = pnl_to_money(pnl_pts, lot)
+            daily_profit += pnl_usd
+            total_profit += pnl_usd
+
+            active_trade = None
+            time_warning_sent = False
+            loss_alert_sent = False
+            loss_urgent_sent = False
+            last_signal_time = datetime.now()
 
 
 # =====================================================
-# BOT LOOP
+# BOT LOOP - مع حماية ضد الانهيار
 # =====================================================
 
 def bot_loop():
     global active_trade, last_signal_time, time_warning_sent
-    global total_profit, daily_profit, current_day
+    global total_profit, daily_profit, current_day, bot_errors, last_error_time
+
+    print("🔄 Bot loop started")
 
     while True:
-        for symbol in SYMBOLS:
-            try:
-                today = date.today()
-                if current_day is None:
-                    current_day = today
-                elif today != current_day:
-                    current_day = today
-                    daily_profit = 0.0
-                    print(f"New day - daily profit reset")
+        try:
+            for symbol in SYMBOLS:
+                try:
+                    today = date.today()
+                    if current_day is None:
+                        current_day = today
+                    elif today != current_day:
+                        current_day = today
+                        daily_profit = 0.0
+                        print(f"New day - daily profit reset")
 
-                check_and_send_news_alert()
-                check_close_time_alert()
+                    check_and_send_news_alert()
+                    check_close_time_alert()
 
-                if active_trade is not None:
-                    check_active_trade()
-                    if active_trade is None:
+                    if active_trade is not None:
+                        check_active_trade()
+                        if active_trade is None:
+                            time.sleep(SLEEP_TIME)
+                            continue
                         time.sleep(SLEEP_TIME)
                         continue
-                    time.sleep(SLEEP_TIME)
-                    continue
 
-                if daily_profit >= DAILY_TARGET_USD:
-                    print(f"Daily target reached (${daily_profit:.2f}/${DAILY_TARGET_USD})")
-                    time.sleep(300)
-                    continue
-
-                print(f"Scanning {symbol}...")
-
-                df5 = get_data(symbol, "5min")
-                df15 = get_data(symbol, CONFIRM_TIMEFRAME)
-
-                if df5 is None or df15 is None:
-                    print(f"{symbol}: No Data")
-                    continue
-
-                signal = analyze(df5, df15)
-
-                if signal is None:
-                    print(f"{symbol}: No Signal")
-                    continue
-
-                if USE_NEWS_FILTER:
-                    safe, news_reason, blocking = is_safe_to_trade()
-
-                    if not safe:
-                        print(f"{symbol}: Trade BLOCKED by news filter")
-                        block_msg = format_trade_blocked(news_reason)
-                        send_signal(block_msg)
-                        last_signal_time = datetime.now()
+                    if daily_profit >= DAILY_TARGET_USD:
+                        print(f"Daily target reached (${daily_profit:.2f}/${DAILY_TARGET_USD})")
                         time.sleep(300)
                         continue
 
-                if last_signal_time is not None:
-                    elapsed = (datetime.now() - last_signal_time).total_seconds() / 60
-                    if elapsed < SIGNAL_COOLDOWN_MINUTES:
-                        remaining = SIGNAL_COOLDOWN_MINUTES - elapsed
-                        print(f"{symbol}: Cooldown ({remaining:.0f}min)")
+                    print(f"Scanning {symbol}...")
+
+                    df5 = get_data(symbol, "5min")
+                    df15 = get_data(symbol, CONFIRM_TIMEFRAME)
+
+                    if df5 is None or df15 is None:
+                        print(f"{symbol}: No Data")
                         continue
 
-                if not is_new_signal(symbol, signal["signal"], signal["price"]):
-                    print(f"{symbol}: Duplicate")
-                    continue
+                    signal = analyze(df5, df15)
 
-                if total_trades() >= 6:
-                    print(f"{symbol}: Daily limit reached")
-                    continue
+                    if signal is None:
+                        print(f"{symbol}: No Signal")
+                        continue
 
-                # ==============================
-                # EXECUTE TRADE
-                # ==============================
-                trade = trade_info(total_profit)
-                lot = trade["current_lot"]
+                    if USE_NEWS_FILTER:
+                        safe, news_reason, blocking = is_safe_to_trade()
 
-                direction = "شراء BUY ↗️" if signal["signal"] == "BUY" else "بيع SELL ↘️"
+                        if not safe:
+                            print(f"{symbol}: Trade BLOCKED by news filter")
+                            block_msg = format_trade_blocked(news_reason)
+                            send_signal(block_msg)
+                            last_signal_time = datetime.now()
+                            time.sleep(300)
+                            continue
 
-                message = f"""
-🎯 <b>صفقة جديدة - MEHDI GOLD AI PRO</b>
+                    if last_signal_time is not None:
+                        elapsed = (datetime.now() - last_signal_time).total_seconds() / 60
+                        if elapsed < SIGNAL_COOLDOWN_MINUTES:
+                            remaining = SIGNAL_COOLDOWN_MINUTES - elapsed
+                            print(f"{symbol}: Cooldown ({remaining:.0f}min)")
+                            continue
+
+                    if not is_new_signal(symbol, signal["signal"], signal["price"]):
+                        print(f"{symbol}: Duplicate")
+                        continue
+
+                    if total_trades() >= 6:
+                        print(f"{symbol}: Daily limit reached")
+                        continue
+
+                    # ==============================
+                    # OPEN TRADE
+                    # ==============================
+
+                    print(f"🔔 SIGNAL: {signal['signal']} {symbol} @ {signal['price']:.2f} | Confidence: {signal['confidence']}%")
+
+                    tier = get_tier_info(total_profit)
+                    lot = tier["current_lot"]
+
+                    trade = trade_info(signal, lot, ACCOUNT_BALANCE + total_profit, total_profit)
+                    save_trade(symbol, signal, trade)
+
+                    direction_ar = "شراء" if signal["signal"] == "BUY" else "بيع"
+
+                    msg = f"""🎯 <b>صفقة جديدة - MEHDI GOLD AI PRO</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 <b>الزوج:</b> {symbol} | ⏱ 5 دقائق دخول / 15 دقيقة اتجاه
-🕐 <b>الوقت:</b> {datetime.now().strftime("%H:%M")}
-🔔 <b>الإشارة:</b> {direction}
-💵 <b>سعر الدخول:</b> {signal["price"]}
-🛑 <b>وقف الخسارة:</b> {signal["sl"]} <b>(-{SL_POINTS} نقطة / -${SL_POINTS} / -{SL_POINTS * 10} درهم)</b>
+📊 <b>الزوج:</b> {symbol} | ⏱ 5 دقائق
+🔔 <b>الإشارة:</b> {direction_ar} {"↗️" if signal["signal"] == "BUY" else "↘️"}
+💵 <b>سعر الدخول:</b> {signal['price']:.2f}$
+🛑 <b>وقف الخسارة:</b> {signal['sl']:.2f}$ (-{SL_POINTS} نقطة / -{SL_POINTS * lot * 100:.0f}$)
 
 🎯 <b>أهداف الربح:</b>
-• الهدف 1: {signal["tp1"]} (+{TP1_POINTS} نقطة / +${TP1_POINTS})
-• الهدف 2: {signal["tp2"]} (+{TP2_POINTS} نقطة / +${TP2_POINTS})
-• الهدف 3: {signal["tp3"]} (+{TP3_POINTS} نقطة / +${TP3_POINTS})
+• الهدف 1: {signal['tp1']:.2f}$ (+{TP1_POINTS} نقطة / +{TP1_POINTS * lot * 100:.0f}$)
+• الهدف 2: {signal['tp2']:.2f}$ (+{TP2_POINTS} نقطة / +{TP2_POINTS * lot * 100:.0f}$)
+• الهدف 3: {signal['tp3']:.2f}$ (+{TP3_POINTS} نقطة / +{TP3_POINTS * lot * 100:.0f}$)
 
-📊 <b>نسبة الثقة:</b> {signal["confidence"]}
-📦 <b>حجم اللوت:</b> {lot} | المستوى: {trade["tier"]}
+📊 <b>نسبة الثقة:</b> {signal['confidence']}%
+📦 <b>حجم اللوت:</b> {lot} | المستوى: {tier['tier']}
 
 ━━━━━━━━━━━━━━━━━━━━
 
 📋 <b>خطة الإغلاق:</b>
-الهدف 1 (+{TP1_POINTS} نقطة) → نقل SL لسعر الدخول
-الهدف 2 (+{TP2_POINTS} نقطة) → إغلاق 70%
-الهدف 3 (+{TP3_POINTS} نقطة) → إغلاق 100%
+الهدف 1 → نقل SL لسعر الدخول
+الهدف 2 → إغلاق 70%
+الهدف 3 → إغلاق 100%
 ⏱️ → إغلاق تلقائي بعد {MAX_TRADE_MINUTES} دقيقة
-📰 → فلتر الأخبار: مفعل ✅
-⏰ → تنبيه الإغلاق: {CLOSE_TIME} (كازابلانكا) ✅
-⚠️ → تنبيه الخسارة: -{LOSS_ALERT_PERCENT}% و -{LOSS_ALERT_URGENT}% من SL ✅
+⚠️ → تنبيه خسارة عند -{LOSS_ALERT_PERCENT}% و -{LOSS_ALERT_URGENT}% من SL
 
 ━━━━━━━━━━━━━━━━━━━━
-
-📈 <b>تقدم الأرباح:</b>
-الإجمالي: ${total_profit:+.2f} ({money_to_mad(total_profit):+.0f} درهم)
-اليوم: ${daily_profit:+.2f} / ${DAILY_TARGET_USD} الهدف
-
-━━━━━━━━━━━━━━━━━━━━
-
-🤖 البوت يتابع هاد الصفقة
-
-⚠️ <i>هاد الإشارة للتوضيح فقط - استعمل دائماً وقف الخسارة</i>
 
 🤖 <b>MEHDI GOLD AI PRO</b>
-"""
-                send_signal(message)
+⚠️ <i>استعمل دائماً وقف الخسارة</i>"""
 
-                active_trade = {
-                    "signal": signal["signal"],
-                    "entry_price": signal["price"],
-                    "sl": signal["sl"],
-                    "tp1": signal["tp1"],
-                    "tp2": signal["tp2"],
-                    "tp3": signal["tp3"],
-                    "entry_time": datetime.now().isoformat(),
-                    "tp1_hit": False,
-                    "tp2_hit": False,
-                    "tp3_hit": False,
-                    "confidence": signal["confidence"],
-                    "lot": lot,
-                }
+                    send_signal(msg)
 
-                last_signal_time = datetime.now()
-                time_warning_sent = False
-                loss_alert_sent = False
-                loss_urgent_sent = False
+                    active_trade = {
+                        "signal": signal["signal"],
+                        "entry_price": signal["price"],
+                        "sl": signal["sl"],
+                        "tp1": signal["tp1"],
+                        "tp2": signal["tp2"],
+                        "tp3": signal["tp3"],
+                        "entry_time": datetime.now().isoformat(),
+                        "tp1_hit": False,
+                        "tp2_hit": False,
+                        "tp3_hit": False,
+                        "confidence": signal["confidence"],
+                        "lot": lot,
+                        "source": "auto",
+                    }
 
-                save_trade(symbol, signal, trade)
-                print(f"{symbol}: Signal Sent | Lot: {lot} | Tier: {trade['tier']}")
+                    last_signal_time = datetime.now()
+                    time_warning_sent = False
+                    loss_alert_sent = False
+                    loss_urgent_sent = False
 
-            except Exception as e:
-                print(f"{symbol}: ERROR -> {e}")
+                except Exception as e:
+                    bot_errors += 1
+                    last_error_time = datetime.now().isoformat()
+                    print(f"❌ Loop error: {e}")
+                    traceback.print_exc()
+                    time.sleep(30)
 
-        time.sleep(SLEEP_TIME)
+            time.sleep(SLEEP_TIME)
 
+        except Exception as e:
+            bot_errors += 1
+            last_error_time = datetime.now().isoformat()
+            print(f"❌ Bot loop crash: {e}")
+            traceback.print_exc()
+            time.sleep(60)  # انتظر دقيقة قبل ما نعاود
+
+
+# =====================================================
+# MAIN - مع حماية كاملة ضد الانهيار
+# =====================================================
 
 if __name__ == "__main__":
-    print("MEHDI GOLD AI PRO V4 STARTED")
-    reset_memory()
+    print("=" * 50)
+    print("MEHDI GOLD AI PRO V4 STARTING...")
+    print("=" * 50)
 
+    # Check environment variables
+    from config import BOT_TOKEN, CHAT_ID, API_KEY
+    
+    print(f"BOT_TOKEN: {'✅ Set' if BOT_TOKEN else '❌ MISSING'}")
+    print(f"CHAT_ID: {'✅ Set' if CHAT_ID else '❌ MISSING'}")
+    print(f"API_KEY: {'✅ Set' if API_KEY else '❌ MISSING'}")
+    
+    if not BOT_TOKEN:
+        print("⚠️ WARNING: BOT_TOKEN not set - Telegram will not work!")
+    if not CHAT_ID:
+        print("⚠️ WARNING: CHAT_ID not set - Telegram will not work!")
+    if not API_KEY:
+        print("⚠️ WARNING: API_KEY not set - Market data will not work!")
+
+    try:
+        reset_memory()
+        print("✅ Memory reset")
+    except Exception as e:
+        print(f"⚠️ Memory reset error: {e}")
+
+    # Start message - wrapped in try/except
     if SEND_START_MESSAGE:
-        tier = get_tier_info(0)
-        send_signal(f"""
+        try:
+            tier = get_tier_info(0)
+            send_signal(f"""
 ✅ <b>MEHDI GOLD AI PRO V4 - انطلق</b>
 
 ━━━━━━━━━━━━━━━━━━━━
@@ -701,6 +886,27 @@ if __name__ == "__main__":
 
 🤖 <b>MEHDI GOLD AI PRO</b>
 """)
+            print("✅ Start message sent")
+        except Exception as e:
+            print(f"⚠️ Start message error: {e}")
+            traceback.print_exc()
 
-    Thread(target=bot_loop, daemon=True).start()
-    app.run(host="0.0.0.0", port=int(os.environ.get("PORT", 8080)))
+    # Start bot loop - wrapped in try/except
+    try:
+        Thread(target=bot_loop, daemon=True).start()
+        print("✅ Bot loop thread started")
+    except Exception as e:
+        print(f"❌ Bot loop thread error: {e}")
+        traceback.print_exc()
+
+    # Start Flask - ALWAYS start even if everything else fails
+    port = int(os.environ.get("PORT", 8080))
+    print(f"✅ Starting Flask on port {port}")
+    try:
+        app.run(host="0.0.0.0", port=port)
+    except Exception as e:
+        print(f"❌ Flask error: {e}")
+        traceback.print_exc()
+        # Keep alive
+        while True:
+            time.sleep(60)
