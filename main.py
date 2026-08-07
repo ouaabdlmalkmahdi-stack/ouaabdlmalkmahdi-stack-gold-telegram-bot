@@ -817,20 +817,13 @@ def bot_loop():
 🤖 <b>MEHDI GOLD AI PRO</b>
 ⚠️ <i>استعمل دائماً وقف الخسارة</i>"""
 
-                    if SEND_START_MESSAGE:
+if SEND_START_MESSAGE:
     try:
         ok = send_signal("🧪 TEST MESSAGE FROM RAILWAY")
-
         print(f"Telegram Result: {ok}")
-
     except Exception as e:
         print(f"Start message error: {e}")
-
-                except Exception as e:
-                    bot_errors += 1
-                    last_error_time = datetime.now().isoformat()
-                    print(f"❌ Loop error: {e}")
-                    traceback.print_exc()
+        traceback.print_exc()
                     time.sleep(30)
 
             time.sleep(SLEEP_TIME)
