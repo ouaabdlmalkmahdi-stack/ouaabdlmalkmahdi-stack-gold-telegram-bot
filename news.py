@@ -1,4 +1,3 @@
-```python
 # ============================================================
 # MEHDI GOLD AI PRO - NEWS FILTER
 # 5-MIN TRADING / UTC NEWS ENGINE
@@ -493,4 +492,3 @@ if __name__ == "__main__":
     print(
         f"Reason:\n{reason}"
     )
-```
