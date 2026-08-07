@@ -47,9 +47,7 @@ from news import (
     format_trade_blocked,
 )
 
-
 app = Flask(__name__)
-
 
 # =====================================================
 # STATE
@@ -64,7 +62,12 @@ TRADE_FILE = os.path.join(
 def save_active_trade(trade):
     try:
         with open(TRADE_FILE, "w", encoding="utf-8") as f:
-            json.dump(trade, f, ensure_ascii=False, default=str)
+            json.dump(
+                trade,
+                f,
+                ensure_ascii=False,
+                default=str,
+            )
     except Exception as e:
         print(f"Save trade error: {e}")
 
@@ -238,7 +241,6 @@ def check_and_send_news_alert():
 
                     if msg:
                         send_signal(msg)
-
                         print(
                             f"News alert sent: {news['title']}"
                         )
@@ -258,12 +260,12 @@ def check_close_time_alert():
         return
 
     try:
-
+        # Casablanca is UTC+1 for the bot's configured schedule.
         now = datetime.now(timezone.utc) + timedelta(hours=1)
 
         close_h, close_m = map(
             int,
-            CLOSE_TIME.split(":")
+            CLOSE_TIME.split(":"),
         )
 
         close_dt = now.replace(
@@ -300,7 +302,7 @@ def check_close_time_alert():
 
                         df5 = get_data(
                             SYMBOLS[0],
-                            "5min"
+                            "5min",
                         )
 
                         if df5 is not None:
@@ -354,26 +356,21 @@ def check_close_time_alert():
 💰 الربح/الخسارة:
 {sign}{pnl_usd:.2f}$ /
 {sign}{pnl_mad:.0f} درهم
-
 """
 
                     if alert_min >= 60:
-
                         emoji = "⏰"
                         urgency = "باقي وقت، حضر راسك"
 
                     elif alert_min >= 30:
-
                         emoji = "⏰"
                         urgency = "قرب الوقت، تسدّها"
 
                     elif alert_min >= 15:
-
                         emoji = "⚠️"
                         urgency = "قربات بزاف، سد دابا"
 
                     else:
-
                         emoji = "🚨"
                         urgency = "سد فوراً! آخر فرصة"
 
@@ -429,7 +426,6 @@ def check_loss_alert(df5):
         return
 
     try:
-
         current_price = float(
             df5["close"].iloc[-1]
         )
@@ -492,7 +488,10 @@ def check_loss_alert(df5):
 
             loss_alert_sent = True
 
-            remaining_sl = SL_POINTS - loss_pts
+            remaining_sl = max(
+                0,
+                SL_POINTS - loss_pts,
+            )
 
             remaining_usd = (
                 remaining_sl
@@ -548,7 +547,10 @@ def check_loss_alert(df5):
 
             loss_urgent_sent = True
 
-            remaining_sl = SL_POINTS - loss_pts
+            remaining_sl = max(
+                0,
+                SL_POINTS - loss_pts,
+            )
 
             remaining_usd = (
                 remaining_sl
@@ -614,31 +616,37 @@ def check_active_trade():
     if active_trade is None:
         return
 
-    symbol = SYMBOLS[0]
+    symbol = active_trade.get(
+        "symbol",
+        SYMBOLS[0],
+    )
 
     df5 = get_data(
         symbol,
-        "5min"
+        "5min",
     )
 
     df15 = get_data(
         symbol,
-        CONFIRM_TIMEFRAME
+        CONFIRM_TIMEFRAME,
     )
 
     if df5 is None:
         return
 
-    elapsed = (
-        datetime.now()
-        - datetime.fromisoformat(
+    try:
+        entry_time = datetime.fromisoformat(
             active_trade["entry_time"]
         )
+    except Exception:
+        entry_time = datetime.now()
+
+    elapsed = (
+        datetime.now() - entry_time
     ).total_seconds() / 60
 
     remaining = (
-        MAX_TRADE_MINUTES
-        - elapsed
+        MAX_TRADE_MINUTES - elapsed
     )
 
     # =================================================
@@ -662,7 +670,6 @@ def check_active_trade():
         current_pnl = 0
 
         try:
-
             current_price = float(
                 df5["close"].iloc[-1]
             )
@@ -733,7 +740,7 @@ def check_active_trade():
         send_signal(msg)
 
     # =================================================
-    # CHECK TP / SL
+    # CURRENT MARKET VALUES
     # =================================================
 
     current_price = float(
@@ -796,6 +803,8 @@ def check_active_trade():
             pnl_usd
         )
 
+        sign = "+" if pnl_usd >= 0 else ""
+
         msg = f"""🛑 <b>تم لمس SL - الصفقة تسدات</b>
 
 ━━━━━━━━━━━━━━━━━━━━
@@ -806,13 +815,13 @@ def check_active_trade():
 💵 سعر الإغلاق:
 {sl:.2f}$
 
-📊 الخسارة:
-{pnl_usd:.2f}$ /
-{pnl_mad:.0f} درهم
+📊 P&L:
+{sign}{pnl_usd:.2f}$ /
+{sign}{pnl_mad:.0f} درهم
 
 ━━━━━━━━━━━━━━━━━━━━
 
-❌ الصفقة خسرت
+❌ الصفقة تسدات
 
 💪 تعافى وانتظر فرصة جديدة
 
@@ -827,10 +836,7 @@ def check_active_trade():
         active_trade = None
 
         clear_active_trade()
-
-        time_warning_sent = False
-        loss_alert_sent = False
-        loss_urgent_sent = False
+        reset_trade_flags()
 
         last_signal_time = datetime.now()
 
@@ -878,7 +884,6 @@ def check_active_trade():
         if tp1_reached:
 
             active_trade["tp1_hit"] = True
-
             tp1_hit = True
 
             pnl_pts = (
@@ -909,7 +914,7 @@ def check_active_trade():
 🎯 الهدف 1:
 {tp1:.2f}$
 
-💰 الربح:
+💰 الربح النظري:
 +{pnl_usd:.2f}$ /
 +{pnl_mad:.0f} درهم
 
@@ -923,12 +928,10 @@ def check_active_trade():
 
             send_signal(msg)
 
-            # Move SL to break even
+            # Move SL to break even.
             active_trade["sl"] = entry
 
-            save_active_trade(
-                active_trade
-            )
+            save_active_trade(active_trade)
 
     # =================================================
     # TP2
@@ -956,8 +959,10 @@ def check_active_trade():
         if tp2_reached:
 
             active_trade["tp2_hit"] = True
-
             tp2_hit = True
+
+            # TP2 is a 70% partial realization.
+            tp2_lot = lot * 0.70
 
             pnl_pts = (
                 tp2 - entry
@@ -967,7 +972,7 @@ def check_active_trade():
 
             pnl_usd = pnl_to_money(
                 pnl_pts,
-                lot,
+                tp2_lot,
             )
 
             pnl_mad = money_to_mad(
@@ -990,7 +995,7 @@ def check_active_trade():
 🎯 الهدف 2:
 {tp2:.2f}$
 
-💰 الربح:
+💰 ربح 70%:
 +{pnl_usd:.2f}$ /
 +{pnl_mad:.0f} درهم
 
@@ -999,17 +1004,20 @@ def check_active_trade():
 
 ━━━━━━━━━━━━━━━━━━━━
 
-✅ ربح ممتاز!
-📌 البوت كيتابع الهدف 3
+✅ تم احتساب 70% من الصفقة
+📌 البوت كيتابع 30% نحو الهدف 3
 
 🤖 MEHDI GOLD AI PRO
 """
 
             send_signal(msg)
 
-            save_active_trade(
-                active_trade
+            active_trade["remaining_lot"] = round(
+                lot * 0.30,
+                8,
             )
+
+            save_active_trade(active_trade)
 
     # =================================================
     # TP3
@@ -1037,8 +1045,12 @@ def check_active_trade():
         if tp3_reached:
 
             active_trade["tp3_hit"] = True
-
             tp3_hit = True
+
+            remaining_lot = active_trade.get(
+                "remaining_lot",
+                lot * 0.30,
+            )
 
             pnl_pts = (
                 tp3 - entry
@@ -1048,7 +1060,7 @@ def check_active_trade():
 
             pnl_usd = pnl_to_money(
                 pnl_pts,
-                lot,
+                remaining_lot,
             )
 
             pnl_mad = money_to_mad(
@@ -1071,7 +1083,7 @@ def check_active_trade():
 🏆 الهدف 3:
 {tp3:.2f}$
 
-💰 الربح:
+💰 ربح 30%:
 +{pnl_usd:.2f}$ /
 +{pnl_mad:.0f} درهم
 
@@ -1091,10 +1103,7 @@ def check_active_trade():
             active_trade = None
 
             clear_active_trade()
-
-            time_warning_sent = False
-            loss_alert_sent = False
-            loss_urgent_sent = False
+            reset_trade_flags()
 
             last_signal_time = datetime.now()
 
@@ -1106,6 +1115,15 @@ def check_active_trade():
 
     if remaining <= 0:
 
+        if tp2_hit:
+            # After TP2, only 30% remains.
+            remaining_lot = active_trade.get(
+                "remaining_lot",
+                lot * 0.30,
+            )
+        else:
+            remaining_lot = lot
+
         pnl_pts = 0
 
         if direction == "BUY":
@@ -1115,7 +1133,7 @@ def check_active_trade():
 
         pnl_usd = pnl_to_money(
             pnl_pts,
-            lot,
+            remaining_lot,
         )
 
         pnl_mad = money_to_mad(
@@ -1128,26 +1146,19 @@ def check_active_trade():
             else ""
         )
 
-        if tp1_hit and not tp2_hit:
-
+        if tp2_hit and not tp3_hit:
+            close_reason = (
+                "انتهى الوقت - TP2 تحقق، باقي 30%"
+            )
+        elif tp1_hit and not tp2_hit:
             close_reason = (
                 "انتهى الوقت - TP1 تحقق"
             )
-
-        elif tp2_hit and not tp3_hit:
-
-            close_reason = (
-                "انتهى الوقت - TP2 تحقق"
-            )
-
         elif tp3_hit:
-
             close_reason = (
                 "انتهى الوقت - TP3 تحقق"
             )
-
         else:
-
             close_reason = (
                 "انتهى الوقت"
             )
@@ -1162,7 +1173,7 @@ def check_active_trade():
 💵 سعر الإغلاق:
 {current_price:.2f}$
 
-💰 P&L:
+💰 P&L للجزء المتبقي:
 {sign}{pnl_usd:.2f}$ /
 {sign}{pnl_mad:.0f} درهم
 
@@ -1185,10 +1196,7 @@ def check_active_trade():
         active_trade = None
 
         clear_active_trade()
-
-        time_warning_sent = False
-        loss_alert_sent = False
-        loss_urgent_sent = False
+        reset_trade_flags()
 
         last_signal_time = datetime.now()
 
@@ -1220,7 +1228,15 @@ def check_active_trade():
             if close_msg:
                 send_signal(close_msg)
 
-            pnl_pts = 0
+            # If TP2 was reached, only 30% remains.
+            close_lot = (
+                active_trade.get(
+                    "remaining_lot",
+                    lot * 0.30,
+                )
+                if tp2_hit
+                else lot
+            )
 
             if direction == "BUY":
                 pnl_pts = current_price - entry
@@ -1229,7 +1245,7 @@ def check_active_trade():
 
             pnl_usd = pnl_to_money(
                 pnl_pts,
-                lot,
+                close_lot,
             )
 
             daily_profit += pnl_usd
@@ -1238,12 +1254,11 @@ def check_active_trade():
             active_trade = None
 
             clear_active_trade()
-
-            time_warning_sent = False
-            loss_alert_sent = False
-            loss_urgent_sent = False
+            reset_trade_flags()
 
             last_signal_time = datetime.now()
+
+            return
 
 
 # =====================================================
@@ -1274,13 +1289,11 @@ def bot_loop():
                     today = date.today()
 
                     if current_day is None:
-
                         current_day = today
 
                     elif today != current_day:
 
                         current_day = today
-
                         daily_profit = 0.0
 
                         print(
@@ -1309,16 +1322,10 @@ def bot_loop():
 
                         if active_trade is None:
 
-                            time.sleep(
-                                SLEEP_TIME
-                            )
-
+                            time.sleep(SLEEP_TIME)
                             continue
 
-                        time.sleep(
-                            SLEEP_TIME
-                        )
-
+                        time.sleep(SLEEP_TIME)
                         continue
 
                     # ---------------------------------
@@ -1334,7 +1341,6 @@ def bot_loop():
                         )
 
                         time.sleep(300)
-
                         continue
 
                     print(
@@ -1409,16 +1415,13 @@ def bot_loop():
                                 )
                             )
 
-                            send_signal(
-                                block_msg
-                            )
+                            send_signal(block_msg)
 
                             last_signal_time = (
                                 datetime.now()
                             )
 
                             time.sleep(300)
-
                             continue
 
                     # ---------------------------------
@@ -1437,7 +1440,7 @@ def bot_loop():
                             < SIGNAL_COOLDOWN_MINUTES
                         ):
 
-                            remaining = (
+                            remaining_cooldown = (
                                 SIGNAL_COOLDOWN_MINUTES
                                 - elapsed
                             )
@@ -1445,7 +1448,7 @@ def bot_loop():
                             print(
                                 f"{symbol}: "
                                 f"Cooldown "
-                                f"({remaining:.0f}min)"
+                                f"({remaining_cooldown:.0f}min)"
                             )
 
                             continue
@@ -1535,39 +1538,29 @@ def bot_loop():
                         else 2
                     )
 
-                    sym_cfg = (
-                        SYMBOL_CONFIG.get(
-                            symbol,
-                            {},
-                        )
+                    sym_cfg = SYMBOL_CONFIG.get(
+                        symbol,
+                        {},
                     )
 
-                    sl_pts_disp = (
-                        sym_cfg.get(
-                            "sl_points",
-                            SL_POINTS,
-                        )
+                    sl_pts_disp = sym_cfg.get(
+                        "sl_points",
+                        SL_POINTS,
                     )
 
-                    tp1_pts_disp = (
-                        sym_cfg.get(
-                            "tp1_points",
-                            TP1_POINTS,
-                        )
+                    tp1_pts_disp = sym_cfg.get(
+                        "tp1_points",
+                        TP1_POINTS,
                     )
 
-                    tp2_pts_disp = (
-                        sym_cfg.get(
-                            "tp2_points",
-                            TP2_POINTS,
-                        )
+                    tp2_pts_disp = sym_cfg.get(
+                        "tp2_points",
+                        TP2_POINTS,
                     )
 
-                    tp3_pts_disp = (
-                        sym_cfg.get(
-                            "tp3_points",
-                            TP3_POINTS,
-                        )
+                    tp3_pts_disp = sym_cfg.get(
+                        "tp3_points",
+                        TP3_POINTS,
                     )
 
                     # ---------------------------------
@@ -1721,6 +1714,9 @@ def bot_loop():
 
                     active_trade = {
 
+                        "symbol":
+                            symbol,
+
                         "signal":
                             signal["signal"],
 
@@ -1757,22 +1753,22 @@ def bot_loop():
                         "lot":
                             lot,
 
+                        "remaining_lot":
+                            lot,
+
                         "source":
                             "auto",
                     }
 
-                    last_signal_time = (
-                        datetime.now()
-                    )
+                    last_signal_time = datetime.now()
 
                     time_warning_sent = False
+                    loss_alert_sent = False
+                    loss_urgent_sent = False
 
                     save_active_trade(
                         active_trade
                     )
-
-                    loss_alert_sent = False
-                    loss_urgent_sent = False
 
                 except Exception as e:
 
@@ -1790,9 +1786,7 @@ def bot_loop():
 
                     time.sleep(30)
 
-            time.sleep(
-                SLEEP_TIME
-            )
+            time.sleep(SLEEP_TIME)
 
         except Exception as e:
 
@@ -1899,6 +1893,29 @@ if __name__ == "__main__":
 
             tier = get_tier_info(0)
 
+            start_news_status = (
+                "✅ مفعل"
+                if USE_NEWS_FILTER
+                else "❌ معطل"
+            )
+
+            close_status = (
+                "✅ مفعل"
+                if CLOSE_ALERT_ENABLED
+                else "❌ معطل"
+            )
+
+            loss_status = (
+                "✅ مفعل"
+                if LOSS_ALERT_ENABLED
+                else "❌ معطل"
+            )
+
+            alerts_text = ", ".join(
+                str(m) + " دقيقة"
+                for m in ALERT_MINUTES_BEFORE
+            )
+
             send_signal(
                 f"""
 ✅ MEHDI GOLD AI PRO V5 - انطلق
@@ -1916,21 +1933,13 @@ XAU/USD
 SMC + مؤشرات متعددة
 
 📰 فلتر الأخبار:
-{
-    "✅ مفعل"
-    if USE_NEWS_FILTER
-    else "❌ معطل"
-}
+{start_news_status}
 
 ⏰ تنبيه الإغلاق:
 {CLOSE_TIME}
 (كازابلانكا)
 
-{
-    "✅ مفعل"
-    if CLOSE_ALERT_ENABLED
-    else "❌ معطل"
-}
+{close_status}
 
 ⚠️ تنبيه الخسارة:
 -{LOSS_ALERT_PERCENT}%
@@ -1938,11 +1947,7 @@ SMC + مؤشرات متعددة
 -{LOSS_ALERT_URGENT}%
 من SL
 
-{
-    "✅ مفعل"
-    if LOSS_ALERT_ENABLED
-    else "❌ معطل"
-}
+{loss_status}
 
 ━━━━━━━━━━━━━━━━━━━━
 
@@ -1996,12 +2001,7 @@ ${DAILY_TARGET_USD}
 (كازابلانكا)
 
 • التنبيهات:
-{
-    ", ".join(
-        str(m) + " دقيقة"
-        for m in ALERT_MINUTES_BEFORE
-    )
-}
+{alerts_text}
 قبل الإغلاق
 
 • كيتحسب P&L ديال الصفقة الحالية
