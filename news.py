@@ -1,137 +1,171 @@
-"""
- ===========================================
-  NEWS FILTER - MEHDI GOLD AI PRO
-  Economic Calendar from Forex Factory (Free)
-  + Caching (30 min) to avoid rate limits
-  + Blocks trades 30min before/after high impact
- ===========================================
-"""
+```python
+# ============================================================
+# MEHDI GOLD AI PRO - NEWS FILTER
+# 5-MIN TRADING / UTC NEWS ENGINE
+# ============================================================
 
 import requests
-import time as _time
-from datetime import datetime, timedelta, timezone
+import time
+from datetime import datetime, timezone
+
 from config import (
     USE_NEWS_FILTER,
     NEWS_MINUTES_BEFORE,
     NEWS_MINUTES_AFTER,
 )
 
+# ------------------------------------------------------------
+# SETTINGS
+# ------------------------------------------------------------
 
-# =====================================================
-# API Sources (free, no key)
-# =====================================================
+CALENDAR_URL = (
+    "https://nfs.faireconomy.media/"
+    "ff_calendar_thisweek.json"
+)
 
-CALENDAR_URLS = [
-    "https://nfs.faireconomy.media/ff_calendar_thisweek.json",
-    "https://nfs.faireconomy.media/ff_calendar_nextweek.json",
-]
+NEXT_WEEK_URL = (
+    "https://nfs.faireconomy.media/"
+    "ff_calendar_nextweek.json"
+)
 
 HEADERS = {
-    "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36",
+    "User-Agent": "Mozilla/5.0",
     "Accept": "application/json",
 }
 
-# Countries that affect Gold (XAU/USD)
-IMPACT_COUNTRIES = ["USD", "EUR", "GBP", "CNY"]
+IMPACT_COUNTRIES = {
+    "USD",
+    "EUR",
+    "GBP",
+    "CNY",
+}
 
-# Gold-specific keywords
-GOLD_KEYWORDS = [
-    "gold", "fed", "fomc", "rate", "interest", "cpi", "ppi",
-    "nfp", "employment", "unemployment", "gdp", "inflation",
-    "powell", "trump", "treasury", "bond", "yield",
-    "trade war", "tariff", "sanction", "war",
-    "oil", "crude", "recession", "consumer price", "personal income",
-    "retail sales", "durable goods", "manufacturing", "pmi",
-    "consumer confidence", "jobless", "claims", "housing",
-    "fomc statement", "press conference", "ismpmi", "pmi",
-]
+GOLD_KEYWORDS = (
+    "gold", "fed", "fomc", "rate", "interest",
+    "cpi", "ppi", "nfp", "employment",
+    "unemployment", "gdp", "inflation",
+    "powell", "treasury", "bond", "yield",
+    "tariff", "sanction", "war",
+    "retail sales", "durable goods",
+    "manufacturing", "pmi",
+    "consumer confidence", "jobless",
+    "claims", "housing",
+)
 
+# Refresh news every 5 minutes
+CACHE_TTL = 300
 
-# =====================================================
-# CACHE
-# =====================================================
-
-_cached_news = None
+_cached_news = []
 _cache_time = 0
-_CACHE_TTL = 1800  # 30 minutes
 
 
-# =====================================================
-# FETCH ECONOMIC CALENDAR (with caching)
-# =====================================================
+# ============================================================
+# FETCH CALENDAR
+# ============================================================
 
 def fetch_calendar(force_refresh=False):
-    """Fetch economic calendar with 30-min caching"""
     global _cached_news, _cache_time
 
-    now_ts = _time.time()
+    now = time.time()
 
-    # Return cache if fresh
-    if not force_refresh and _cached_news is not None:
-        if now_ts - _cache_time < _CACHE_TTL:
-            print(f"News cache hit (age: {(now_ts - _cache_time)/60:.0f}min)")
-            return _cached_news
-
-    # Fetch fresh
-    all_news = []
-
-    for url in CALENDAR_URLS:
-        try:
-            response = requests.get(url, headers=HEADERS, timeout=15)
-            if response.status_code == 200:
-                data = response.json()
-                all_news.extend(data)
-                print(f"Fetched {len(data)} events from {url.split('/')[-1]}")
-            else:
-                print(f"API {url}: HTTP {response.status_code}")
-        except Exception as e:
-            print(f"News fetch error: {e}")
-
-        # Wait between requests to avoid rate limit
-        _time.sleep(1)
-
-    if all_news:
-        _cached_news = all_news
-        _cache_time = now_ts
-        print(f"Total cached: {len(all_news)} events")
-    elif _cached_news is not None:
-        # Return stale cache if API fails
-        print("API failed - using stale cache")
+    if (
+        not force_refresh
+        and _cached_news
+        and now - _cache_time < CACHE_TTL
+    ):
         return _cached_news
 
-    return all_news if all_news else (_cached_news or [])
+    events = []
 
-
-# =====================================================
-# PARSE NEWS DATE
-# =====================================================
-
-def parse_news_date(date_str):
-    """Parse: 2026-07-29T14:00:00-04:00 → UTC datetime"""
-    try:
-        dt = datetime.fromisoformat(date_str)
-        if dt.tzinfo is None:
-            return dt.replace(tzinfo=timezone.utc)
-        return dt.astimezone(timezone.utc)
-    except:
+    for url in (CALENDAR_URL, NEXT_WEEK_URL):
         try:
-            return datetime.strptime(date_str[:19], "%Y-%m-%dT%H:%M:%S").replace(tzinfo=timezone.utc)
-        except:
-            return None
+            r = requests.get(
+                url,
+                headers=HEADERS,
+                timeout=10,
+            )
+
+            if r.status_code == 200:
+                data = r.json()
+
+                if isinstance(data, list):
+                    events.extend(data)
+
+        except Exception as e:
+            print(f"News API error: {e}")
+
+    if events:
+        # Remove duplicates
+        unique = {}
+
+        for item in events:
+            key = (
+                item.get("title", ""),
+                item.get("country", ""),
+                item.get("date", ""),
+            )
+            unique[key] = item
+
+        _cached_news = list(unique.values())
+        _cache_time = now
+
+        print(
+            f"📰 News updated: "
+            f"{len(_cached_news)} events"
+        )
+
+    elif _cached_news:
+        print("⚠️ News API failed - using last cache")
+
+    return _cached_news
 
 
-# =====================================================
-# FILTER RELEVANT NEWS
-# =====================================================
+# ============================================================
+# DATE PARSER
+# ============================================================
 
-def get_relevant_news(news_list, hours_ahead=24):
-    """Filter: USD/EUR/GBP/CNY, High/Medium impact, within X hours"""
-    now = datetime.now(tz=timezone.utc)
-    relevant = []
+def parse_news_date(value):
+    if not value:
+        return None
+
+    try:
+        value = str(value).strip()
+
+        dt = datetime.fromisoformat(
+            value.replace("Z", "+00:00")
+        )
+
+        if dt.tzinfo is None:
+            dt = dt.replace(
+                tzinfo=timezone.utc
+            )
+
+        return dt.astimezone(timezone.utc)
+
+    except Exception:
+        return None
+
+
+# ============================================================
+# RELEVANT NEWS
+# ============================================================
+
+def get_relevant_news(
+    news_list,
+    hours_ahead=24,
+):
+    now = datetime.now(timezone.utc)
+    result = []
 
     for item in news_list:
-        impact = item.get("impact", "Low")
-        country = item.get("country", "")
+
+        impact = str(
+            item.get("impact", "")
+        ).title()
+
+        country = str(
+            item.get("country", "")
+        ).upper()
 
         if impact not in ("High", "Medium"):
             continue
@@ -139,211 +173,324 @@ def get_relevant_news(news_list, hours_ahead=24):
         if country not in IMPACT_COUNTRIES:
             continue
 
-        news_date = parse_news_date(item.get("date", ""))
-        if news_date is None:
+        event_time = parse_news_date(
+            item.get("date")
+        )
+
+        if event_time is None:
             continue
 
-        time_diff = news_date - now
-        total_min = time_diff.total_seconds() / 60
+        minutes = (
+            event_time - now
+        ).total_seconds() / 60
 
-        if total_min > hours_ahead * 60:
+        # Ignore events older than 3 hours
+        if minutes < -180:
             continue
-        if total_min < -180:  # Skip news >3h old
+
+        # Ignore events too far away
+        if minutes > hours_ahead * 60:
             continue
 
-        title = item.get("title", "").lower()
-        is_gold_related = any(kw in title for kw in GOLD_KEYWORDS)
+        title = str(
+            item.get("title", "")
+        )
 
-        relevant.append({
-            "title": item["title"],
+        title_lower = title.lower()
+
+        gold_related = any(
+            word in title_lower
+            for word in GOLD_KEYWORDS
+        )
+
+        result.append({
+            "title": title,
             "country": country,
             "impact": impact,
-            "date": news_date,
-            "forecast": item.get("forecast", ""),
-            "previous": item.get("previous", ""),
-            "gold_related": is_gold_related,
-            "minutes_until": total_min,
+            "date": event_time,
+            "forecast": item.get(
+                "forecast", ""
+            ),
+            "previous": item.get(
+                "previous", ""
+            ),
+            "gold_related": gold_related,
+            "minutes_until": minutes,
         })
 
-    relevant.sort(key=lambda x: x["date"])
-    return relevant
+    result.sort(
+        key=lambda x: x["date"]
+    )
+
+    return result
 
 
-# =====================================================
-# IS IT SAFE TO TRADE?
-# =====================================================
+# ============================================================
+# TRADE SAFETY
+# ============================================================
 
 def is_safe_to_trade():
-    """
-    Check if safe to enter trade.
-    Returns: (safe, reason, blocking_news)
-    """
+
     if not USE_NEWS_FILTER:
         return True, "News filter disabled", []
 
-    all_news = fetch_calendar()
+    news = fetch_calendar()
 
-    if not all_news:
-        # Don't block trades if API fails
-        return True, "News API unavailable - allowing trade", []
+    if not news:
+        # Fail-safe:
+        # if calendar unavailable, DO NOT blindly trade
+        return (
+            False,
+            "⚠️ News calendar unavailable",
+            [],
+        )
 
-    now = datetime.now(tz=timezone.utc)
-    relevant = get_relevant_news(all_news, hours_ahead=6)
+    relevant = get_relevant_news(
+        news,
+        hours_ahead=6,
+    )
 
     blocking = []
 
-    for news in relevant:
-        minutes = news["minutes_until"]
+    for item in relevant:
 
-        # High impact: block 30 min before + 30 min after
-        if news["impact"] == "High":
-            if 0 <= minutes <= NEWS_MINUTES_BEFORE:
-                blocking.append(news)
-            if -NEWS_MINUTES_AFTER <= minutes < 0:
-                blocking.append(news)
+        minutes = item["minutes_until"]
 
-        # Medium + gold-related: block 15 min before + 15 min after
-        if news["impact"] == "Medium" and news["gold_related"]:
-            if 0 <= minutes <= 15:
-                blocking.append(news)
-            if -15 <= minutes < 0:
-                blocking.append(news)
+        # ----------------------------------------
+        # HIGH IMPACT
+        # ----------------------------------------
+
+        if item["impact"] == "High":
+
+            if (
+                -NEWS_MINUTES_AFTER
+                <= minutes
+                <= NEWS_MINUTES_BEFORE
+            ):
+                blocking.append(item)
+
+        # ----------------------------------------
+        # MEDIUM GOLD NEWS
+        # ----------------------------------------
+
+        elif (
+            item["impact"] == "Medium"
+            and item["gold_related"]
+        ):
+
+            if -15 <= minutes <= 15:
+                blocking.append(item)
 
     if blocking:
+
         reasons = []
-        for n in blocking:
-            if n["minutes_until"] > 0:
-                reasons.append(f"⏳ {n['title']} in {n['minutes_until']:.0f}min ({n['impact']})")
+
+        for item in blocking:
+
+            minutes = item[
+                "minutes_until"
+            ]
+
+            if minutes >= 0:
+                text = (
+                    f"⏳ {item['title']} "
+                    f"بعد {minutes:.0f} دقيقة"
+                )
             else:
-                reasons.append(f"⏰ {n['title']} {abs(n['minutes_until']):.0f}min ago ({n['impact']})")
-        return False, "\n".join(reasons), blocking
+                text = (
+                    f"⏰ {item['title']} "
+                    f"منذ {abs(minutes):.0f} دقيقة"
+                )
 
-    return True, "✅ No blocking news", relevant
+            reasons.append(text)
+
+        return (
+            False,
+            "\n".join(reasons),
+            blocking,
+        )
+
+    return (
+        True,
+        "✅ No blocking news",
+        relevant,
+    )
 
 
-# =====================================================
-# UPCOMING NEWS FOR ALERTS
-# =====================================================
+# ============================================================
+# UPCOMING NEWS
+# ============================================================
 
 def get_upcoming_news(hours=12):
-    """Get upcoming high impact news for notifications"""
-    all_news = fetch_calendar()
-    if not all_news:
+
+    news = fetch_calendar()
+
+    if not news:
         return []
 
-    relevant = get_relevant_news(all_news, hours_ahead=hours)
-    high = [n for n in relevant if n["impact"] == "High" or (n["impact"] == "Medium" and n["gold_related"])]
+    relevant = get_relevant_news(
+        news,
+        hours_ahead=hours,
+    )
 
-    return high[:5]
+    result = []
+
+    for item in relevant:
+
+        if item["impact"] == "High":
+            result.append(item)
+
+        elif (
+            item["impact"] == "Medium"
+            and item["gold_related"]
+        ):
+            result.append(item)
+
+    return result[:10]
 
 
-# =====================================================
-# FORMAT NEWS ALERT
-# =====================================================
+# ============================================================
+# TELEGRAM NEWS ALERT
+# ============================================================
 
 def format_news_alert(news_list):
+
     if not news_list:
         return None
 
-    msg = "📰 <b>تنبيه أخبار اقتصادية</b>\n\n━━━━━━━━━━━━━━━━━━━━\n\n"
+    lines = [
+        "📰 <b>تنبيه اقتصادي</b>",
+        "━━━━━━━━━━━━━━",
+    ]
 
     for n in news_list:
-        if n["impact"] == "High":
-            icon = "🔴"
-        elif n["impact"] == "Medium":
-            icon = "🟡"
-        else:
-            icon = "🟢"
+
+        icon = (
+            "🔴"
+            if n["impact"] == "High"
+            else "🟡"
+        )
 
         minutes = n["minutes_until"]
 
         if minutes > 0:
-            time_str = f"بعد {minutes:.0f} دقيقة"
-        elif minutes == 0:
-            time_str = "دابا"
+            timing = (
+                f"بعد {minutes:.0f} دقيقة"
+            )
+        elif minutes >= -1:
+            timing = "🔥 دابا"
         else:
-            time_str = f"منذ {abs(minutes):.0f} دقيقة"
+            timing = (
+                f"منذ {abs(minutes):.0f} دقيقة"
+            )
 
-        gold_tag = " 🥇" if n["gold_related"] else ""
+        gold = (
+            " 🥇"
+            if n["gold_related"]
+            else ""
+        )
 
-        msg += f"{icon} <b>{n['title']}</b>{gold_tag}\n"
-        msg += f"   🌍 {n['country']} | ⏱ {time_str}\n"
+        lines.append(
+            f"{icon} <b>{n['title']}</b>{gold}"
+        )
+
+        lines.append(
+            f"🌍 {n['country']} • "
+            f"⏱ {timing}"
+        )
+
         if n["forecast"]:
-            msg += f"   📊 التوقع: {n['forecast']}"
-            if n["previous"]:
-                msg += f" | السابق: {n['previous']}"
-            msg += "\n"
-        msg += "\n"
+            forecast = str(
+                n["forecast"]
+            )
 
-    msg += "━━━━━━━━━━━━━━━━━━━━\n"
-    msg += "🤖 <b>MEHDI GOLD AI PRO</b>"
+            previous = str(
+                n["previous"]
+            )
 
-    return msg
+            if previous:
+                lines.append(
+                    f"📊 {forecast} "
+                    f"| السابق {previous}"
+                )
+            else:
+                lines.append(
+                    f"📊 {forecast}"
+                )
+
+        lines.append("")
+
+    lines.append(
+        "━━━━━━━━━━━━━━"
+    )
+    lines.append(
+        "🤖 <b>MEHDI GOLD AI PRO</b>"
+    )
+
+    return "\n".join(lines)
 
 
-# =====================================================
-# FORMAT BLOCKED TRADE
-# =====================================================
+# ============================================================
+# BLOCK MESSAGE
+# ============================================================
 
 def format_trade_blocked(reason):
-    return f"""
-🚫 <b>تم حظر الصفقة - فلتر الأخبار</b>
 
-━━━━━━━━━━━━━━━━━━━━
-
-📰 <b>الخبر المانع:</b>
-{reason}
-
-━━━━━━━━━━━━━━━━━━━━
-
-⚠️ <b>خبر عالي التأثير تم رصده</b>
-🛑 البوت يحظر الصفقات 30 دقيقة قبل وبعد الأخبار العالية
-🛑 البوت يحظر 15 دقيقة للأخبار المتوسطة المتعلقة بالذهب
-
-━━━━━━━━━━━━━━━━━━━━
-
-🤖 <b>MEHDI GOLD AI PRO - السلامة أولاً</b>
-"""
+    return (
+        "🚫 <b>الصفقة محظورة مؤقتاً</b>\n"
+        "━━━━━━━━━━━━━━\n"
+        f"📰 {reason}\n"
+        "━━━━━━━━━━━━━━\n"
+        "🔴 خبر عالي التأثير\n"
+        f"🛑 الحظر: "
+        f"{NEWS_MINUTES_BEFORE} دقيقة قبل "
+        f"/ {NEWS_MINUTES_AFTER} دقيقة بعد\n"
+        "━━━━━━━━━━━━━━\n"
+        "🤖 MEHDI GOLD AI PRO"
+    )
 
 
-# =====================================================
+# ============================================================
 # TEST
-# =====================================================
+# ============================================================
 
 if __name__ == "__main__":
-    print("=== MEHDI GOLD AI PRO - NEWS FILTER ===\n")
 
-    print("Fetching economic calendar...")
-    news = fetch_calendar(force_refresh=True)
+    print(
+        "=== MEHDI GOLD AI PRO NEWS TEST ==="
+    )
 
-    if news:
-        print(f"\nTotal events: {len(news)}")
+    news = fetch_calendar(
+        force_refresh=True
+    )
 
-        relevant = get_relevant_news(news, hours_ahead=48)
-        print(f"Relevant (USD/EUR/GBP/CNY, High/Medium): {len(relevant)}")
+    print(
+        f"Events: {len(news)}"
+    )
 
-        print("\n--- Upcoming High Impact (next 48h) ---")
-        for n in relevant:
-            if n["impact"] == "High":
-                gold = " 🥇" if n["gold_related"] else ""
-                print(f"🔴 {n['title']}{gold}")
-                print(f"   {n['country']} | {n['date'].strftime('%Y-%m-%d %H:%M UTC')}")
-                mins = n['minutes_until']
-                if mins > 0:
-                    print(f"   ⏳ in {mins:.0f} min ({mins/60:.1f}h)")
-                else:
-                    print(f"   ⏰ {abs(mins):.0f} min ago")
-                if n["forecast"]:
-                    print(f"   📊 Forecast: {n['forecast']} | Prev: {n['previous']}")
-                print()
+    relevant = get_relevant_news(
+        news,
+        hours_ahead=48,
+    )
 
-        safe, reason, blocking = is_safe_to_trade()
-        print(f"Safe to trade now: {safe}")
-        print(f"Reason: {reason}")
-        if blocking:
-            print(f"Blocking: {len(blocking)} news")
-            alert = format_news_alert(blocking)
-            print(alert[:200])
-    else:
-        print("Failed to fetch - API may be rate limited")
-        print("Will work when rate limit resets (~1 hour)")
+    for n in relevant:
+
+        print(
+            f"{n['impact']} | "
+            f"{n['country']} | "
+            f"{n['title']} | "
+            f"{n['minutes_until']:.0f} min"
+        )
+
+    safe, reason, blocking = (
+        is_safe_to_trade()
+    )
+
+    print(
+        f"\nSafe: {safe}"
+    )
+
+    print(
+        f"Reason:\n{reason}"
+    )
+```
