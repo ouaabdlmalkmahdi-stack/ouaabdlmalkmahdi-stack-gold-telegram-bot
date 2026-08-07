@@ -1,3 +1,4 @@
+# -*- coding: utf-8 -*-
 import requests
 
 from config import BOT_TOKEN, CHAT_ID
@@ -13,20 +14,31 @@ URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 # ==========================================
 
 def send_signal(message):
-
+    """
+    Send a Telegram message using an explicit UTF-8 JSON body.
+    This prevents Arabic/emoji mojibake such as Ø§Ù... or â...
+    """
     try:
+        import json
 
         payload = {
             "chat_id": CHAT_ID,
-            "text": message,
+            "text": str(message),
             "parse_mode": "HTML",
-            "disable_web_page_preview": True
+            "disable_web_page_preview": True,
         }
+
+        # Explicit UTF-8 encoding instead of relying on an implicit codec.
+        body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
 
         response = requests.post(
             URL,
-            json=payload,
-            timeout=10
+            data=body,
+            headers={
+                "Content-Type": "application/json; charset=utf-8",
+                "Accept": "application/json",
+            },
+            timeout=10,
         )
 
         if response.status_code == 200:
