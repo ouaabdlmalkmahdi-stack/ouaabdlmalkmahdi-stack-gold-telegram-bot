@@ -580,4 +580,3 @@ if __name__ == "__main__":
             "Last close:",
             df["close"].iloc[-1]
         )
-```
