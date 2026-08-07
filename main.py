@@ -817,29 +817,14 @@ def bot_loop():
 🤖 <b>MEHDI GOLD AI PRO</b>
 ⚠️ <i>استعمل دائماً وقف الخسارة</i>"""
 
-                    send_signal(msg)
+                    if SEND_START_MESSAGE:
+    try:
+        ok = send_signal("🧪 TEST MESSAGE FROM RAILWAY")
 
-                    active_trade = {
-                        "signal": signal["signal"],
-                        "entry_price": signal["price"],
-                        "sl": signal["sl"],
-                        "tp1": signal["tp1"],
-                        "tp2": signal["tp2"],
-                        "tp3": signal["tp3"],
-                        "entry_time": datetime.now().isoformat(),
-                        "tp1_hit": False,
-                        "tp2_hit": False,
-                        "tp3_hit": False,
-                        "confidence": signal["confidence"],
-                        "lot": lot,
-                        "source": "auto",
-                    }
+        print(f"Telegram Result: {ok}")
 
-                    last_signal_time = datetime.now()
-                    time_warning_sent = False
-                    save_active_trade(active_trade)
-                    loss_alert_sent = False
-                    loss_urgent_sent = False
+    except Exception as e:
+        print(f"Start message error: {e}")
 
                 except Exception as e:
                     bot_errors += 1
