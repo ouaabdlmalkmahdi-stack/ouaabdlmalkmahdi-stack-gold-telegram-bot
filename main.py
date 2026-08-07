@@ -147,7 +147,7 @@ def check_and_send_news_alert():
 
 
 # =====================================================
-# CLOSE TIME ALERT - تنبيه وقت الإغلاق
+# CLOSE TIME ALERT - ØªÙØ¨ÙÙ ÙÙØª Ø§ÙØ¥ØºÙØ§Ù
 # =====================================================
 
 def check_close_time_alert():
@@ -190,61 +190,61 @@ def check_close_time_alert():
                             pnl_mad = money_to_mad(pnl_usd)
                             sign = "+" if pnl_usd >= 0 else ""
 
-                            direction = "شراء" if active_trade["signal"] == "BUY" else "بيع"
+                            direction = "Ø´Ø±Ø§Ø¡" if active_trade["signal"] == "BUY" else "Ø¨ÙØ¹"
 
                             pnl_text = f"""
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📊 <b>الصفقة الحالية:</b>
+ð <b>Ø§ÙØµÙÙØ© Ø§ÙØ­Ø§ÙÙØ©:</b>
 
-📈 {direction} @ {entry:.2f}$
+ð {direction} @ {entry:.2f}$
 
-💵 السعر: {current_price:.2f}$
+ðµ Ø§ÙØ³Ø¹Ø±: {current_price:.2f}$
 
-💰 الربح/الخسارة: {sign}{pnl_usd:.2f}$ / {sign}{pnl_mad:.0f} درهم
+ð° Ø§ÙØ±Ø¨Ø­/Ø§ÙØ®Ø³Ø§Ø±Ø©: {sign}{pnl_usd:.2f}$ / {sign}{pnl_mad:.0f} Ø¯Ø±ÙÙ
 
 """
                     
                     if alert_min >= 60:
-                        emoji = "⏰"
-                        urgency = "باقي وقت، حضر راسك"
+                        emoji = "â°"
+                        urgency = "Ø¨Ø§ÙÙ ÙÙØªØ Ø­Ø¶Ø± Ø±Ø§Ø³Ù"
                     elif alert_min >= 30:
-                        emoji = "⏰"
-                        urgency = "قرب الوقت، تسدا"
+                        emoji = "â°"
+                        urgency = "ÙØ±Ø¨ Ø§ÙÙÙØªØ ØªØ³Ø¯Ø§"
                     elif alert_min >= 15:
-                        emoji = "⚠️"
-                        urgency = "قرابت بزاف، سد دابا"
+                        emoji = "â ï¸"
+                        urgency = "ÙØ±Ø§Ø¨Øª Ø¨Ø²Ø§ÙØ Ø³Ø¯ Ø¯Ø§Ø¨Ø§"
                     else:
-                        emoji = "🚨"
-                        urgency = "سد فوراً! آخر فرصة"
+                        emoji = "ð¨"
+                        urgency = "Ø³Ø¯ ÙÙØ±Ø§Ù! Ø¢Ø®Ø± ÙØ±ØµØ©"
 
-                    msg = f"""{emoji} <b>تنبيه وقت الإغلاق</b>
+                    msg = f"""{emoji} <b>ØªÙØ¨ÙÙ ÙÙØª Ø§ÙØ¥ØºÙØ§Ù</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-🕐 <b>وقت الإغلاق:</b> {CLOSE_TIME} (كازابلانكا)
+ð <b>ÙÙØª Ø§ÙØ¥ØºÙØ§Ù:</b> {CLOSE_TIME} (ÙØ§Ø²Ø§Ø¨ÙØ§ÙÙØ§)
 
-⏳ <b>متبقي:</b> {alert_min} دقيقة
+â³ <b>ÙØªØ¨ÙÙ:</b> {alert_min} Ø¯ÙÙÙØ©
 
-📢 <b>{urgency}</b>
+ð¢ <b>{urgency}</b>
 {pnl_text}
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📌 سد صفقاتك قبل {CLOSE_TIME}
-📌 إلا السوق مهدد، سد حتى بـ خسارة صغيرة
-📌 إلا الصفقة رابحة، سد وضمن الأرباح
+ð Ø³Ø¯ ØµÙÙØ§ØªÙ ÙØ¨Ù {CLOSE_TIME}
+ð Ø¥ÙØ§ Ø§ÙØ³ÙÙ ÙÙØ¯Ø¯Ø Ø³Ø¯ Ø­ØªÙ Ø¨Ù Ø®Ø³Ø§Ø±Ø© ØµØºÙØ±Ø©
+ð Ø¥ÙØ§ Ø§ÙØµÙÙØ© Ø±Ø§Ø¨Ø­Ø©Ø Ø³Ø¯ ÙØ¶ÙÙ Ø§ÙØ£Ø±Ø¨Ø§Ø­
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
                     send_signal(msg)
-                    print(f"⏰ Close alert sent: {alert_min} min before {CLOSE_TIME}")
+                    print(f"â° Close alert sent: {alert_min} min before {CLOSE_TIME}")
                     break
     except Exception as e:
         print(f"Close time alert error: {e}")
 
 
 # =====================================================
-# LOSS ALERT - تنبيه الخسارة
+# LOSS ALERT - ØªÙØ¨ÙÙ Ø§ÙØ®Ø³Ø§Ø±Ø©
 # =====================================================
 
 def check_loss_alert(df5):
@@ -273,7 +273,7 @@ def check_loss_alert(df5):
 
         loss_percent = (loss_pts / SL_POINTS) * 100
 
-        direction_ar = "شراء" if direction == "BUY" else "بيع"
+        direction_ar = "Ø´Ø±Ø§Ø¡" if direction == "BUY" else "Ø¨ÙØ¹"
         pnl_pts = -loss_pts
         pnl_usd = pnl_to_money(pnl_pts, lot)
         pnl_mad = money_to_mad(pnl_usd)
@@ -283,58 +283,58 @@ def check_loss_alert(df5):
             remaining_sl = SL_POINTS - loss_pts
             remaining_usd = remaining_sl * lot * 100
 
-            msg = f"""⚠️ <b>تنبيه خسارة - {LOSS_ALERT_PERCENT}% من SL</b>
+            msg = f"""â ï¸ <b>ØªÙØ¨ÙÙ Ø®Ø³Ø§Ø±Ø© - {LOSS_ALERT_PERCENT}% ÙÙ SL</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
 
-💵 <b>السعر الحالي:</b> {current_price:.2f}$
+ðµ <b>Ø§ÙØ³Ø¹Ø± Ø§ÙØ­Ø§ÙÙ:</b> {current_price:.2f}$
 
-📊 <b>الخسارة:</b> {loss_pts:.2f} نقطة / {pnl_usd:.2f}$ / {pnl_mad:.0f} درهم
+ð <b>Ø§ÙØ®Ø³Ø§Ø±Ø©:</b> {loss_pts:.2f} ÙÙØ·Ø© / {pnl_usd:.2f}$ / {pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-🛑 <b>SL متبقي:</b> {remaining_sl:.2f} نقطة / {remaining_usd:.2f}$
+ð <b>SL ÙØªØ¨ÙÙ:</b> {remaining_sl:.2f} ÙÙØ·Ø© / {remaining_usd:.2f}$
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-⚠️ <b>الصفقة ضعيفة!</b>
-📌 فكر تسد يدوياً قبل ما توصل لـ SL كامل
-📌 إلا بان ليك السوق ماشي مزيان، سد دابا
-📌 الخسارة دابا أقل من SL كامل
+â ï¸ <b>Ø§ÙØµÙÙØ© Ø¶Ø¹ÙÙØ©!</b>
+ð ÙÙØ± ØªØ³Ø¯ ÙØ¯ÙÙØ§Ù ÙØ¨Ù ÙØ§ ØªÙØµÙ ÙÙ SL ÙØ§ÙÙ
+ð Ø¥ÙØ§ Ø¨Ø§Ù ÙÙÙ Ø§ÙØ³ÙÙ ÙØ§Ø´Ù ÙØ²ÙØ§ÙØ Ø³Ø¯ Ø¯Ø§Ø¨Ø§
+ð Ø§ÙØ®Ø³Ø§Ø±Ø© Ø¯Ø§Ø¨Ø§ Ø£ÙÙ ÙÙ SL ÙØ§ÙÙ
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
             send_signal(msg)
-            print(f"⚠️ Loss alert sent: -{loss_percent:.0f}% of SL")
+            print(f"â ï¸ Loss alert sent: -{loss_percent:.0f}% of SL")
 
         if loss_percent >= LOSS_ALERT_URGENT and not loss_urgent_sent:
             loss_urgent_sent = True
             remaining_sl = SL_POINTS - loss_pts
             remaining_usd = remaining_sl * lot * 100
 
-            msg = f"""🚨 <b>تنبيه حرج - {LOSS_ALERT_URGENT}% من SL</b>
+            msg = f"""ð¨ <b>ØªÙØ¨ÙÙ Ø­Ø±Ø¬ - {LOSS_ALERT_URGENT}% ÙÙ SL</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
 
-💵 <b>السعر الحالي:</b> {current_price:.2f}$
+ðµ <b>Ø§ÙØ³Ø¹Ø± Ø§ÙØ­Ø§ÙÙ:</b> {current_price:.2f}$
 
-📊 <b>الخسارة:</b> {loss_pts:.2f} نقطة / {pnl_usd:.2f}$ / {pnl_mad:.0f} درهم
+ð <b>Ø§ÙØ®Ø³Ø§Ø±Ø©:</b> {loss_pts:.2f} ÙÙØ·Ø© / {pnl_usd:.2f}$ / {pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-🛑 <b>SL متبقي:</b> {remaining_sl:.2f} نقطة / {remaining_usd:.2f}$
+ð <b>SL ÙØªØ¨ÙÙ:</b> {remaining_sl:.2f} ÙÙØ·Ø© / {remaining_usd:.2f}$
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-🚨 <b>الوضع حرج!</b>
-📌 SL قريب بزاف!
-📌 سد دابا وضمن اللي بقا قبل ما تخسر SL كامل
-📌 كل نقطة كتنزل = كثير من الفلوس
+ð¨ <b>Ø§ÙÙØ¶Ø¹ Ø­Ø±Ø¬!</b>
+ð SL ÙØ±ÙØ¨ Ø¨Ø²Ø§Ù!
+ð Ø³Ø¯ Ø¯Ø§Ø¨Ø§ ÙØ¶ÙÙ Ø§ÙÙÙ Ø¨ÙØ§ ÙØ¨Ù ÙØ§ ØªØ®Ø³Ø± SL ÙØ§ÙÙ
+ð ÙÙ ÙÙØ·Ø© ÙØªÙØ²Ù = ÙØ«ÙØ± ÙÙ Ø§ÙÙÙÙØ³
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
             send_signal(msg)
-            print(f"🚨 Urgent loss alert sent: -{loss_percent:.0f}% of SL")
+            print(f"ð¨ Urgent loss alert sent: -{loss_percent:.0f}% of SL")
 
     except Exception as e:
         print(f"Loss alert error: {e}")
@@ -361,7 +361,7 @@ def check_active_trade():
     elapsed = (datetime.now() - datetime.fromisoformat(active_trade["entry_time"])).total_seconds() / 60
     remaining = MAX_TRADE_MINUTES - elapsed
 
-    # ⚠️ تنبيه الخسارة
+    # â ï¸ ØªÙØ¨ÙÙ Ø§ÙØ®Ø³Ø§Ø±Ø©
     check_loss_alert(df5)
 
     if remaining <= 5 and remaining > 0 and not time_warning_sent:
@@ -382,25 +382,25 @@ def check_active_trade():
         current_mad = money_to_mad(current_usd)
         sign = "+" if current_usd >= 0 else ""
 
-        direction_ar = "شراء" if active_trade["signal"] == "BUY" else "بيع"
+        direction_ar = "Ø´Ø±Ø§Ø¡" if active_trade["signal"] == "BUY" else "Ø¨ÙØ¹"
 
-        msg = f"""⏰ <b>تنبيه وقت - الصفقة قرب الإغلاق</b>
+        msg = f"""â° <b>ØªÙØ¨ÙÙ ÙÙØª - Ø§ÙØµÙÙØ© ÙØ±Ø¨ Ø§ÙØ¥ØºÙØ§Ù</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {active_trade['entry_price']:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {active_trade['entry_price']:.2f}$
 
-⏳ <b>متبقي:</b> {remaining:.0f} دقيقة
+â³ <b>ÙØªØ¨ÙÙ:</b> {remaining:.0f} Ø¯ÙÙÙØ©
 
-💰 <b>P&L:</b> {sign}{current_usd:.2f}$ / {sign}{current_mad:.0f} درهم
+ð° <b>P&L:</b> {sign}{current_usd:.2f}$ / {sign}{current_mad:.0f} Ø¯Ø±ÙÙ
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📌 البوت غادي يسد الصفقة تلقائياً
-📌 إلا الصفقة رابحة، فكر تسد يدوياً
-📌 إلا خاسرة، سد قبل ما توصل لـ SL
+ð Ø§ÙØ¨ÙØª ØºØ§Ø¯Ù ÙØ³Ø¯ Ø§ÙØµÙÙØ© ØªÙÙØ§Ø¦ÙØ§Ù
+ð Ø¥ÙØ§ Ø§ÙØµÙÙØ© Ø±Ø§Ø¨Ø­Ø©Ø ÙÙØ± ØªØ³Ø¯ ÙØ¯ÙÙØ§Ù
+ð Ø¥ÙØ§ Ø®Ø§Ø³Ø±Ø©Ø Ø³Ø¯ ÙØ¨Ù ÙØ§ ØªÙØµÙ ÙÙ SL
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
         send_signal(msg)
 
@@ -414,7 +414,7 @@ def check_active_trade():
 
     lot = active_trade.get("lot", LOT_START)
     direction = active_trade["signal"]
-    direction_ar = "شراء" if direction == "BUY" else "بيع"
+    direction_ar = "Ø´Ø±Ø§Ø¡" if direction == "BUY" else "Ø¨ÙØ¹"
 
     # SL Hit
     sl_hit = False
@@ -428,21 +428,21 @@ def check_active_trade():
         pnl_usd = pnl_to_money(pnl_pts, lot)
         pnl_mad = money_to_mad(pnl_usd)
 
-        msg = f"""🛑 <b>تلمس SL - صفقة تسدات</b>
+        msg = f"""ð <b>ØªÙÙØ³ SL - ØµÙÙØ© ØªØ³Ø¯Ø§Øª</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
-💵 <b>سعر الإغلاق:</b> {sl:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
+ðµ <b>Ø³Ø¹Ø± Ø§ÙØ¥ØºÙØ§Ù:</b> {sl:.2f}$
 
-📊 <b>الخسارة:</b> {pnl_usd:.2f}$ / {pnl_mad:.0f} درهم
+ð <b>Ø§ÙØ®Ø³Ø§Ø±Ø©:</b> {pnl_usd:.2f}$ / {pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-❌ الصفقة خسرت
-💪 تعافى وانتظر فرصة جديدة
+â Ø§ÙØµÙÙØ© Ø®Ø³Ø±Øª
+ðª ØªØ¹Ø§ÙÙ ÙØ§ÙØªØ¸Ø± ÙØ±ØµØ© Ø¬Ø¯ÙØ¯Ø©
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
         send_signal(msg)
 
@@ -476,23 +476,23 @@ def check_active_trade():
             pnl_usd = pnl_to_money(pnl_pts, lot)
             pnl_mad = money_to_mad(pnl_usd)
 
-            msg = f"""✅ <b>الهدف 1 - TP1</b>
+            msg = f"""â <b>Ø§ÙÙØ¯Ù 1 - TP1</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
-💵 <b>السعر:</b> {current_price:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
+ðµ <b>Ø§ÙØ³Ø¹Ø±:</b> {current_price:.2f}$
 
-🎯 <b>الهدف 1:</b> {tp1:.2f}$
+ð¯ <b>Ø§ÙÙØ¯Ù 1:</b> {tp1:.2f}$
 
-💰 <b>الربح:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} درهم
+ð° <b>Ø§ÙØ±Ø¨Ø­:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📌 SL نقل لسعر الدخول (Break Even)
-📌 البوت كيتم متابعة الهدف 2 و 3
+ð SL ÙÙÙ ÙØ³Ø¹Ø± Ø§ÙØ¯Ø®ÙÙ (Break Even)
+ð Ø§ÙØ¨ÙØª ÙÙØªÙ ÙØªØ§Ø¨Ø¹Ø© Ø§ÙÙØ¯Ù 2 Ù 3
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
             send_signal(msg)
 
@@ -520,25 +520,25 @@ def check_active_trade():
             daily_profit += pnl_usd
             total_profit += pnl_usd
 
-            msg = f"""🎯 <b>الهدف 2 - TP2</b>
+            msg = f"""ð¯ <b>Ø§ÙÙØ¯Ù 2 - TP2</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
-💵 <b>السعر:</b> {current_price:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
+ðµ <b>Ø§ÙØ³Ø¹Ø±:</b> {current_price:.2f}$
 
-🎯 <b>الهدف 2:</b> {tp2:.2f}$
+ð¯ <b>Ø§ÙÙØ¯Ù 2:</b> {tp2:.2f}$
 
-💰 <b>الربح:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} درهم
+ð° <b>Ø§ÙØ±Ø¨Ø­:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-📊 <b>إجمالي اليوم:</b> {daily_profit:.2f}$
+ð <b>Ø¥Ø¬ÙØ§ÙÙ Ø§ÙÙÙÙ:</b> {daily_profit:.2f}$
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-✅ ربح ممتاز!
-📌 البوت كيتم متابعة الهدف 3
+â Ø±Ø¨Ø­ ÙÙØªØ§Ø²!
+ð Ø§ÙØ¨ÙØª ÙÙØªÙ ÙØªØ§Ø¨Ø¹Ø© Ø§ÙÙØ¯Ù 3
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
             send_signal(msg)
 
@@ -560,25 +560,25 @@ def check_active_trade():
             daily_profit += pnl_usd
             total_profit += pnl_usd
 
-            msg = f"""🏆 <b>الهدف 3 - TP3 - ربح كامل!</b>
+            msg = f"""ð <b>Ø§ÙÙØ¯Ù 3 - TP3 - Ø±Ø¨Ø­ ÙØ§ÙÙ!</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
-💵 <b>السعر:</b> {current_price:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
+ðµ <b>Ø§ÙØ³Ø¹Ø±:</b> {current_price:.2f}$
 
-🏆 <b>الهدف 3:</b> {tp3:.2f}$
+ð <b>Ø§ÙÙØ¯Ù 3:</b> {tp3:.2f}$
 
-💰 <b>الربح:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} درهم
+ð° <b>Ø§ÙØ±Ø¨Ø­:</b> +{pnl_usd:.2f}$ / +{pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-📊 <b>إجمالي اليوم:</b> {daily_profit:.2f}$
+ð <b>Ø¥Ø¬ÙØ§ÙÙ Ø§ÙÙÙÙ:</b> {daily_profit:.2f}$
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-🎉 ربح كامل! صفقة مثالية
-✅ الصفقة تسدات تلقائياً
+ð Ø±Ø¨Ø­ ÙØ§ÙÙ! ØµÙÙØ© ÙØ«Ø§ÙÙØ©
+â Ø§ÙØµÙÙØ© ØªØ³Ø¯Ø§Øª ØªÙÙØ§Ø¦ÙØ§Ù
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
             send_signal(msg)
 
@@ -603,30 +603,30 @@ def check_active_trade():
         sign = "+" if pnl_usd >= 0 else ""
 
         if tp1_hit and not tp2_hit:
-            close_reason = "انتهى الوقت - TP1 تحقق"
+            close_reason = "Ø§ÙØªÙÙ Ø§ÙÙÙØª - TP1 ØªØ­ÙÙ"
         elif tp2_hit and not tp3_hit:
-            close_reason = "انتهى الوقت - TP2 تحقق"
+            close_reason = "Ø§ÙØªÙÙ Ø§ÙÙÙØª - TP2 ØªØ­ÙÙ"
         elif tp3_hit:
-            close_reason = "انتهى الوقت - TP3 تحقق"
+            close_reason = "Ø§ÙØªÙÙ Ø§ÙÙÙØª - TP3 ØªØ­ÙÙ"
         else:
-            close_reason = "انتهى الوقت"
+            close_reason = "Ø§ÙØªÙÙ Ø§ÙÙÙØª"
 
-        msg = f"""⏰ <b>إغلاق الصفقة - {close_reason}</b>
+        msg = f"""â° <b>Ø¥ØºÙØ§Ù Ø§ÙØµÙÙØ© - {close_reason}</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📈 <b>الصفقة:</b> {direction_ar} @ {entry:.2f}$
-💵 <b>سعر الإغلاق:</b> {current_price:.2f}$
+ð <b>Ø§ÙØµÙÙØ©:</b> {direction_ar} @ {entry:.2f}$
+ðµ <b>Ø³Ø¹Ø± Ø§ÙØ¥ØºÙØ§Ù:</b> {current_price:.2f}$
 
-💰 <b>P&L:</b> {sign}{pnl_usd:.2f}$ / {sign}{pnl_mad:.0f} درهم
+ð° <b>P&L:</b> {sign}{pnl_usd:.2f}$ / {sign}{pnl_mad:.0f} Ø¯Ø±ÙÙ
 
-📊 <b>إجمالي اليوم:</b> {daily_profit + pnl_usd:.2f}$
+ð <b>Ø¥Ø¬ÙØ§ÙÙ Ø§ÙÙÙÙ:</b> {daily_profit + pnl_usd:.2f}$
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📌 الصفقة تسدات بعد {MAX_TRADE_MINUTES} دقيقة
+ð Ø§ÙØµÙÙØ© ØªØ³Ø¯Ø§Øª Ø¨Ø¹Ø¯ {MAX_TRADE_MINUTES} Ø¯ÙÙÙØ©
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """
         send_signal(msg)
 
@@ -667,14 +667,14 @@ def check_active_trade():
 
 
 # =====================================================
-# BOT LOOP - مع حماية ضد الانهيار
+# BOT LOOP - ÙØ¹ Ø­ÙØ§ÙØ© Ø¶Ø¯ Ø§ÙØ§ÙÙÙØ§Ø±
 # =====================================================
 
 def bot_loop():
     global active_trade, last_signal_time, time_warning_sent
     global total_profit, daily_profit, current_day, bot_errors, last_error_time
 
-    print("🔄 Bot loop started")
+    print("ð Bot loop started")
 
     while True:
         try:
@@ -749,7 +749,7 @@ def bot_loop():
                     # OPEN TRADE
                     # ==============================
 
-                    print(f"🔔 SIGNAL: {signal['signal']} {symbol} @ {signal['price']:.2f} | Confidence: {signal['confidence']}%")
+                    print(f"ð SIGNAL: {signal['signal']} {symbol} @ {signal['price']:.2f} | Confidence: {signal['confidence']}%")
 
                     tier = get_tier_info(total_profit)
                     lot = tier["current_lot"]
@@ -757,9 +757,9 @@ def bot_loop():
                     trade = trade_info(signal, total_profit)
                     save_trade(symbol, signal, trade)
 
-                    direction_ar = "شراء" if signal["signal"] == "BUY" else "بيع"
+                    direction_ar = "Ø´Ø±Ø§Ø¡" if signal["signal"] == "BUY" else "Ø¨ÙØ¹"
 
-                    # تحديد عدد الخانات بعد الفاصلة حسب الزوج
+                    # ØªØ­Ø¯ÙØ¯ Ø¹Ø¯Ø¯ Ø§ÙØ®Ø§ÙØ§Øª Ø¨Ø¹Ø¯ Ø§ÙÙØ§ØµÙØ© Ø­Ø³Ø¨ Ø§ÙØ²ÙØ¬
                     is_forex = symbol in SYMBOL_CONFIG and SYMBOL_CONFIG[symbol].get("pip_value", 1) < 1
                     dec = 5 if is_forex else 2
                     sym_cfg = SYMBOL_CONFIG.get(symbol, {})
@@ -768,7 +768,7 @@ def bot_loop():
                     tp2_pts_disp = sym_cfg.get("tp2_points", TP2_POINTS)
                     tp3_pts_disp = sym_cfg.get("tp3_points", TP3_POINTS)
 
-                    # حساب القيمة بالدولار حسب نوع الزوج
+                    # Ø­Ø³Ø§Ø¨ Ø§ÙÙÙÙØ© Ø¨Ø§ÙØ¯ÙÙØ§Ø± Ø­Ø³Ø¨ ÙÙØ¹ Ø§ÙØ²ÙØ¬
                     if is_forex:
                         # Forex: 1 pip = 0.0001, 0.01 lot = $0.10/pip
                         sl_usd = sl_pts_disp / 0.0001 * 0.10 * lot / 0.01
@@ -782,44 +782,44 @@ def bot_loop():
                         tp1_usd = tp1_pts_disp * lot * 100
                         tp2_usd = tp2_pts_disp * lot * 100
                         tp3_usd = tp3_pts_disp * lot * 100
-                        pts_unit = "نقطة"
+                        pts_unit = "ÙÙØ·Ø©"
 
-                    sym_emoji = "🥇" if "XAU" in symbol else "🇬🇧"
+                    sym_emoji = "ð¥" if "XAU" in symbol else "ð¬ð§"
 
-                    msg = f"""🎯 <b>صفقة جديدة - MEHDI GOLD AI PRO</b>
+                    msg = f"""ð¯ <b>ØµÙÙØ© Ø¬Ø¯ÙØ¯Ø© - MEHDI GOLD AI PRO</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-{sym_emoji} <b>الزوج:</b> {symbol} | ⏱ 5 دقائق
-🔔 <b>الإشارة:</b> {direction_ar} {"↗️" if signal["signal"] == "BUY" else "↘️"}
-💵 <b>سعر الدخول:</b> {signal['price']:.{dec}f}
-🛑 <b>وقف الخسارة:</b> {signal['sl']:.{dec}f} (-{sl_pts_disp} {pts_unit} / -{sl_usd:.2f}$)
+{sym_emoji} <b>Ø§ÙØ²ÙØ¬:</b> {symbol} | â± 5 Ø¯ÙØ§Ø¦Ù
+ð <b>Ø§ÙØ¥Ø´Ø§Ø±Ø©:</b> {direction_ar} {"âï¸" if signal["signal"] == "BUY" else "âï¸"}
+ðµ <b>Ø³Ø¹Ø± Ø§ÙØ¯Ø®ÙÙ:</b> {signal['price']:.{dec}f}
+ð <b>ÙÙÙ Ø§ÙØ®Ø³Ø§Ø±Ø©:</b> {signal['sl']:.{dec}f} (-{sl_pts_disp} {pts_unit} / -{sl_usd:.2f}$)
 
-🎯 <b>أهداف الربح:</b>
-• الهدف 1: {signal['tp1']:.{dec}f} (+{tp1_pts_disp} {pts_unit} / +{tp1_usd:.2f}$)
-• الهدف 2: {signal['tp2']:.{dec}f} (+{tp2_pts_disp} {pts_unit} / +{tp2_usd:.2f}$)
-• الهدف 3: {signal['tp3']:.{dec}f} (+{tp3_pts_disp} {pts_unit} / +{tp3_usd:.2f}$)
+ð¯ <b>Ø£ÙØ¯Ø§Ù Ø§ÙØ±Ø¨Ø­:</b>
+â¢ Ø§ÙÙØ¯Ù 1: {signal['tp1']:.{dec}f} (+{tp1_pts_disp} {pts_unit} / +{tp1_usd:.2f}$)
+â¢ Ø§ÙÙØ¯Ù 2: {signal['tp2']:.{dec}f} (+{tp2_pts_disp} {pts_unit} / +{tp2_usd:.2f}$)
+â¢ Ø§ÙÙØ¯Ù 3: {signal['tp3']:.{dec}f} (+{tp3_pts_disp} {pts_unit} / +{tp3_usd:.2f}$)
 
-📊 <b>نسبة الثقة:</b> {signal['confidence']}%
-📦 <b>حجم اللوت:</b> {lot} | المستوى: {tier['tier']}
+ð <b>ÙØ³Ø¨Ø© Ø§ÙØ«ÙØ©:</b> {signal['confidence']}%
+ð¦ <b>Ø­Ø¬Ù Ø§ÙÙÙØª:</b> {lot} | Ø§ÙÙØ³ØªÙÙ: {tier['tier']}
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📋 <b>خطة الإغلاق:</b>
-الهدف 1 → نقل SL لسعر الدخول
-الهدف 2 → إغلاق 70%
-الهدف 3 → إغلاق 100%
-⏱️ → إغلاق تلقائي بعد {MAX_TRADE_MINUTES} دقيقة
-⚠️ → تنبيه خسارة عند -{LOSS_ALERT_PERCENT}% و -{LOSS_ALERT_URGENT}% من SL
+ð <b>Ø®Ø·Ø© Ø§ÙØ¥ØºÙØ§Ù:</b>
+Ø§ÙÙØ¯Ù 1 â ÙÙÙ SL ÙØ³Ø¹Ø± Ø§ÙØ¯Ø®ÙÙ
+Ø§ÙÙØ¯Ù 2 â Ø¥ØºÙØ§Ù 70%
+Ø§ÙÙØ¯Ù 3 â Ø¥ØºÙØ§Ù 100%
+â±ï¸ â Ø¥ØºÙØ§Ù ØªÙÙØ§Ø¦Ù Ø¨Ø¹Ø¯ {MAX_TRADE_MINUTES} Ø¯ÙÙÙØ©
+â ï¸ â ØªÙØ¨ÙÙ Ø®Ø³Ø§Ø±Ø© Ø¹ÙØ¯ -{LOSS_ALERT_PERCENT}% Ù -{LOSS_ALERT_URGENT}% ÙÙ SL
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-🤖 <b>MEHDI GOLD AI PRO</b>
-⚠️ <i>استعمل دائماً وقف الخسارة</i>"""
+ð¤ <b>MEHDI GOLD AI PRO</b>
+â ï¸ <i>Ø§Ø³ØªØ¹ÙÙ Ø¯Ø§Ø¦ÙØ§Ù ÙÙÙ Ø§ÙØ®Ø³Ø§Ø±Ø©</i>"""
 
 if SEND_START_MESSAGE:
     try:
-        ok = send_signal("🧪 TEST MESSAGE FROM RAILWAY")
+        ok = send_signal("ð§ª TEST MESSAGE FROM RAILWAY")
         print(f"Telegram Result: {ok}")
     except Exception as e:
         print(f"Start message error: {e}")
@@ -831,13 +831,13 @@ if SEND_START_MESSAGE:
         except Exception as e:
             bot_errors += 1
             last_error_time = datetime.now().isoformat()
-            print(f"❌ Bot loop crash: {e}")
+            print(f"â Bot loop crash: {e}")
             traceback.print_exc()
-            time.sleep(60)  # انتظر دقيقة قبل ما نعاود
+            time.sleep(60)  # Ø§ÙØªØ¸Ø± Ø¯ÙÙÙØ© ÙØ¨Ù ÙØ§ ÙØ¹Ø§ÙØ¯
 
 
 # =====================================================
-# MAIN - مع حماية كاملة ضد الانهيار
+# MAIN - ÙØ¹ Ø­ÙØ§ÙØ© ÙØ§ÙÙØ© Ø¶Ø¯ Ø§ÙØ§ÙÙÙØ§Ø±
 # =====================================================
 
 if __name__ == "__main__":
@@ -848,102 +848,102 @@ if __name__ == "__main__":
     # Check environment variables
     from config import BOT_TOKEN, CHAT_ID, API_KEY
     
-    print(f"BOT_TOKEN: {'✅ Set' if BOT_TOKEN else '❌ MISSING'}")
-    print(f"CHAT_ID: {'✅ Set' if CHAT_ID else '❌ MISSING'}")
-    print(f"API_KEY: {'✅ Set' if API_KEY else '❌ MISSING'}")
+    print(f"BOT_TOKEN: {'â Set' if BOT_TOKEN else 'â MISSING'}")
+    print(f"CHAT_ID: {'â Set' if CHAT_ID else 'â MISSING'}")
+    print(f"API_KEY: {'â Set' if API_KEY else 'â MISSING'}")
     
     if not BOT_TOKEN:
-        print("⚠️ WARNING: BOT_TOKEN not set - Telegram will not work!")
+        print("â ï¸ WARNING: BOT_TOKEN not set - Telegram will not work!")
     if not CHAT_ID:
-        print("⚠️ WARNING: CHAT_ID not set - Telegram will not work!")
+        print("â ï¸ WARNING: CHAT_ID not set - Telegram will not work!")
     if not API_KEY:
-        print("⚠️ WARNING: API_KEY not set - Market data will not work!")
+        print("â ï¸ WARNING: API_KEY not set - Market data will not work!")
 
     try:
         reset_memory()
-        print("✅ Memory reset")
+        print("â Memory reset")
     except Exception as e:
-        print(f"⚠️ Memory reset error: {e}")
+        print(f"â ï¸ Memory reset error: {e}")
 
     # Start message - wrapped in try/except
     if SEND_START_MESSAGE:
         try:
             tier = get_tier_info(0)
             send_signal(f"""
-✅ <b>MEHDI GOLD AI PRO V4 - انطلق</b>
+â <b>MEHDI GOLD AI PRO V4 - Ø§ÙØ·ÙÙ</b>
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📊 <b>الزوج:</b> XAU/USD
-⏱️ <b>الإطار الزمني:</b> 5 دقائق دخول / 15 دقيقة اتجاه
-🧠 <b>الاستراتيجية:</b> SMC + مؤشرات متعددة
-📰 <b>فلتر الأخبار:</b> {"✅ مفعل" if USE_NEWS_FILTER else "❌ معطل"}
-⏰ <b>تنبيه الإغلاق:</b> {CLOSE_TIME} (كازابلانكا) {"✅ مفعل" if CLOSE_ALERT_ENABLED else "❌ معطل"}
-⚠️ <b>تنبيه الخسارة:</b> -{LOSS_ALERT_PERCENT}% و -{LOSS_ALERT_URGENT}% من SL {"✅ مفعل" if LOSS_ALERT_ENABLED else "❌ معطل"}
+ð <b>Ø§ÙØ²ÙØ¬:</b> XAU/USD
+â±ï¸ <b>Ø§ÙØ¥Ø·Ø§Ø± Ø§ÙØ²ÙÙÙ:</b> 5 Ø¯ÙØ§Ø¦Ù Ø¯Ø®ÙÙ / 15 Ø¯ÙÙÙØ© Ø§ØªØ¬Ø§Ù
+ð§  <b>Ø§ÙØ§Ø³ØªØ±Ø§ØªÙØ¬ÙØ©:</b> SMC + ÙØ¤Ø´Ø±Ø§Øª ÙØªØ¹Ø¯Ø¯Ø©
+ð° <b>ÙÙØªØ± Ø§ÙØ£Ø®Ø¨Ø§Ø±:</b> {"â ÙÙØ¹Ù" if USE_NEWS_FILTER else "â ÙØ¹Ø·Ù"}
+â° <b>ØªÙØ¨ÙÙ Ø§ÙØ¥ØºÙØ§Ù:</b> {CLOSE_TIME} (ÙØ§Ø²Ø§Ø¨ÙØ§ÙÙØ§) {"â ÙÙØ¹Ù" if CLOSE_ALERT_ENABLED else "â ÙØ¹Ø·Ù"}
+â ï¸ <b>ØªÙØ¨ÙÙ Ø§ÙØ®Ø³Ø§Ø±Ø©:</b> -{LOSS_ALERT_PERCENT}% Ù -{LOSS_ALERT_URGENT}% ÙÙ SL {"â ÙÙØ¹Ù" if LOSS_ALERT_ENABLED else "â ÙØ¹Ø·Ù"}
 
-⚙️ <b>الإعدادات:</b>
-• وقف الخسارة: {SL_POINTS} نقطة (ثابت)
-• الهدف 1: {TP1_POINTS} نقطة → ${TP1_POINTS} / {TP1_POINTS * 10} درهم
-• الهدف 2: {TP2_POINTS} نقطة → ${TP2_POINTS} / {TP2_POINTS * 10} درهم
-• الهدف 3: {TP3_POINTS} نقطة → ${TP3_POINTS} / {TP3_POINTS * 10} درهم
-• أقصى 6 صفقات/يوم | أقصى {MAX_TRADE_MINUTES} دقيقة
+âï¸ <b>Ø§ÙØ¥Ø¹Ø¯Ø§Ø¯Ø§Øª:</b>
+â¢ ÙÙÙ Ø§ÙØ®Ø³Ø§Ø±Ø©: {SL_POINTS} ÙÙØ·Ø© (Ø«Ø§Ø¨Øª)
+â¢ Ø§ÙÙØ¯Ù 1: {TP1_POINTS} ÙÙØ·Ø© â ${TP1_POINTS} / {TP1_POINTS * 10} Ø¯Ø±ÙÙ
+â¢ Ø§ÙÙØ¯Ù 2: {TP2_POINTS} ÙÙØ·Ø© â ${TP2_POINTS} / {TP2_POINTS * 10} Ø¯Ø±ÙÙ
+â¢ Ø§ÙÙØ¯Ù 3: {TP3_POINTS} ÙÙØ·Ø© â ${TP3_POINTS} / {TP3_POINTS * 10} Ø¯Ø±ÙÙ
+â¢ Ø£ÙØµÙ 6 ØµÙÙØ§Øª/ÙÙÙ | Ø£ÙØµÙ {MAX_TRADE_MINUTES} Ø¯ÙÙÙØ©
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-💼 <b>نظام رأس المال:</b>
-• البداية: ${ACCOUNT_BALANCE} → {LOT_START} لوت
-• كل +${PROFIT_TO_UPGRADE} ربح → +0.01 لوت
-• المستوى الحالي: {tier['tier']} | اللوت: {tier['current_lot']}
+ð¼ <b>ÙØ¸Ø§Ù Ø±Ø£Ø³ Ø§ÙÙØ§Ù:</b>
+â¢ Ø§ÙØ¨Ø¯Ø§ÙØ©: ${ACCOUNT_BALANCE} â {LOT_START} ÙÙØª
+â¢ ÙÙ +${PROFIT_TO_UPGRADE} Ø±Ø¨Ø­ â +0.01 ÙÙØª
+â¢ Ø§ÙÙØ³ØªÙÙ Ø§ÙØ­Ø§ÙÙ: {tier['tier']} | Ø§ÙÙÙØª: {tier['current_lot']}
 
-🎯 <b>هدف اليوم:</b> ${DAILY_TARGET_USD} (≈{DAILY_TARGET_USD * 10} درهم)
+ð¯ <b>ÙØ¯Ù Ø§ÙÙÙÙ:</b> ${DAILY_TARGET_USD} (â{DAILY_TARGET_USD * 10} Ø¯Ø±ÙÙ)
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-⏰ <b>تنبيهات وقت الإغلاق:</b>
-• وقت الإغلاق: {CLOSE_TIME} (كازابلانكا)
-• التنبيهات: {', '.join(str(m) + ' دقيقة' for m in ALERT_MINUTES_BEFORE)} قبل
-• كيوري P&L ديال الصفقة الحالية فـ كل تنبيه
+â° <b>ØªÙØ¨ÙÙØ§Øª ÙÙØª Ø§ÙØ¥ØºÙØ§Ù:</b>
+â¢ ÙÙØª Ø§ÙØ¥ØºÙØ§Ù: {CLOSE_TIME} (ÙØ§Ø²Ø§Ø¨ÙØ§ÙÙØ§)
+â¢ Ø§ÙØªÙØ¨ÙÙØ§Øª: {', '.join(str(m) + ' Ø¯ÙÙÙØ©' for m in ALERT_MINUTES_BEFORE)} ÙØ¨Ù
+â¢ ÙÙÙØ±Ù P&L Ø¯ÙØ§Ù Ø§ÙØµÙÙØ© Ø§ÙØ­Ø§ÙÙØ© ÙÙ ÙÙ ØªÙØ¨ÙÙ
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-⚠️ <b>تنبيهات الخسارة:</b>
-• تنبيه أول عند -{LOSS_ALERT_PERCENT}% من SL → "الصفقة ضعيفة، فكر تسد"
-• تنبيه حرج عند -{LOSS_ALERT_URGENT}% من SL → "SL قريب، سد دابا!"
-• كيعاود التنبيه إلا رجع السوق للربح ومن بعد للخسارة
+â ï¸ <b>ØªÙØ¨ÙÙØ§Øª Ø§ÙØ®Ø³Ø§Ø±Ø©:</b>
+â¢ ØªÙØ¨ÙÙ Ø£ÙÙ Ø¹ÙØ¯ -{LOSS_ALERT_PERCENT}% ÙÙ SL â "Ø§ÙØµÙÙØ© Ø¶Ø¹ÙÙØ©Ø ÙÙØ± ØªØ³Ø¯"
+â¢ ØªÙØ¨ÙÙ Ø­Ø±Ø¬ Ø¹ÙØ¯ -{LOSS_ALERT_URGENT}% ÙÙ SL â "SL ÙØ±ÙØ¨Ø Ø³Ø¯ Ø¯Ø§Ø¨Ø§!"
+â¢ ÙÙØ¹Ø§ÙØ¯ Ø§ÙØªÙØ¨ÙÙ Ø¥ÙØ§ Ø±Ø¬Ø¹ Ø§ÙØ³ÙÙ ÙÙØ±Ø¨Ø­ ÙÙÙ Ø¨Ø¹Ø¯ ÙÙØ®Ø³Ø§Ø±Ø©
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-📰 <b>فلتر الأخبار:</b>
-• المصدر: Forex Factory - التقويم الاقتصادي
-• يحظر الصفقات 30 دقيقة قبل وبعد الأخبار عالية التأثير
-• يحظر 15 دقيقة للأخبار المتوسطة المتعلقة بالذهب
-• يصيفط تنبيه قبل ساعة من الأخبار العالية
-• تخزين مؤقت: 30 دقيقة
+ð° <b>ÙÙØªØ± Ø§ÙØ£Ø®Ø¨Ø§Ø±:</b>
+â¢ Ø§ÙÙØµØ¯Ø±: Forex Factory - Ø§ÙØªÙÙÙÙ Ø§ÙØ§ÙØªØµØ§Ø¯Ù
+â¢ ÙØ­Ø¸Ø± Ø§ÙØµÙÙØ§Øª 30 Ø¯ÙÙÙØ© ÙØ¨Ù ÙØ¨Ø¹Ø¯ Ø§ÙØ£Ø®Ø¨Ø§Ø± Ø¹Ø§ÙÙØ© Ø§ÙØªØ£Ø«ÙØ±
+â¢ ÙØ­Ø¸Ø± 15 Ø¯ÙÙÙØ© ÙÙØ£Ø®Ø¨Ø§Ø± Ø§ÙÙØªÙØ³Ø·Ø© Ø§ÙÙØªØ¹ÙÙØ© Ø¨Ø§ÙØ°ÙØ¨
+â¢ ÙØµÙÙØ· ØªÙØ¨ÙÙ ÙØ¨Ù Ø³Ø§Ø¹Ø© ÙÙ Ø§ÙØ£Ø®Ø¨Ø§Ø± Ø§ÙØ¹Ø§ÙÙØ©
+â¢ ØªØ®Ø²ÙÙ ÙØ¤ÙØª: 30 Ø¯ÙÙÙØ©
 
-━━━━━━━━━━━━━━━━━━━━
+ââââââââââââââââââââ
 
-🤖 <b>MEHDI GOLD AI PRO</b>
+ð¤ <b>MEHDI GOLD AI PRO</b>
 """)
-            print("✅ Start message sent")
+            print("â Start message sent")
         except Exception as e:
-            print(f"⚠️ Start message error: {e}")
+            print(f"â ï¸ Start message error: {e}")
             traceback.print_exc()
 
     # Start bot loop - wrapped in try/except
     try:
         Thread(target=bot_loop, daemon=True).start()
-        print("✅ Bot loop thread started")
+        print("â Bot loop thread started")
     except Exception as e:
-        print(f"❌ Bot loop thread error: {e}")
+        print(f"â Bot loop thread error: {e}")
         traceback.print_exc()
 
     # Start Flask - ALWAYS start even if everything else fails
     port = int(os.environ.get("PORT", 8080))
-    print(f"✅ Starting Flask on port {port}")
+    print(f"â Starting Flask on port {port}")
     try:
         app.run(host="0.0.0.0", port=port)
     except Exception as e:
-        print(f"❌ Flask error: {e}")
+        print(f"â Flask error: {e}")
         traceback.print_exc()
         # Keep alive
         while True:
