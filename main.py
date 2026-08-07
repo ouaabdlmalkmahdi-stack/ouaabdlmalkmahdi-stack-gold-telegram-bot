@@ -1901,52 +1901,40 @@ if __name__ == "__main__":
 
             send_signal(
                 f"""
-✅ MEHDI GOLD AI PRO V5 - انطلق
+start_message = f"""
+<b>✅ MEHDI GOLD AI PRO V5 - انطلق</b>
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📊 الزوج:
+📊 <b>الزوج:</b>
 XAU/USD
 
-⏱️ الإطار الزمني:
-5 دقائق دخول /
-15 دقيقة اتجاه
+⏱️ <b>الإطار الزمني:</b>
+5 دقائق دخول / 15 دقيقة اتجاه
 
-🧠 الاستراتيجية:
+🧠 <b>الاستراتيجية:</b>
 SMC + مؤشرات متعددة
 
-📰 فلتر الأخبار:
-{
-    "✅ مفعل"
-    if USE_NEWS_FILTER
-    else "❌ معطل"
-}
+📰 <b>فلتر الأخبار:</b>
+{"✅ مفعل" if USE_NEWS_FILTER else "❌ معطل"}
 
-⏰ تنبيه الإغلاق:
+⏰ <b>تنبيه الإغلاق:</b>
 {CLOSE_TIME}
 (كازابلانكا)
 
-{
-    "✅ مفعل"
-    if CLOSE_ALERT_ENABLED
-    else "❌ معطل"
-}
+{"✅ مفعل" if CLOSE_ALERT_ENABLED else "❌ معطل"}
 
-⚠️ تنبيه الخسارة:
+⚠️ <b>تنبيه الخسارة:</b>
 -{LOSS_ALERT_PERCENT}%
 و
 -{LOSS_ALERT_URGENT}%
 من SL
 
-{
-    "✅ مفعل"
-    if LOSS_ALERT_ENABLED
-    else "❌ معطل"
-}
+{"✅ مفعل" if LOSS_ALERT_ENABLED else "❌ معطل"}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-⚙️ الإعدادات:
+⚙️ <b>الإعدادات:</b>
 
 • وقف الخسارة:
 {SL_POINTS} نقطة (ثابت)
@@ -1968,7 +1956,7 @@ SMC + مؤشرات متعددة
 
 ━━━━━━━━━━━━━━━━━━━━
 
-💼 نظام رأس المال:
+💼 <b>نظام رأس المال:</b>
 
 • البداية:
 ${ACCOUNT_BALANCE}
@@ -1978,30 +1966,25 @@ ${ACCOUNT_BALANCE}
 ربح → +0.01 لوت
 
 • المستوى الحالي:
-{tier['tier']}
+{tier["tier"]}
 
 • اللوت الحالي:
-{tier['current_lot']}
+{tier["current_lot"]}
 
-🎯 هدف اليوم:
+🎯 <b>هدف اليوم:</b>
 ${DAILY_TARGET_USD}
-(≈ {DAILY_TARGET_USD * 10} درهم)
+(≈ {DAILY_TARGET_USD * 10:.0f} درهم)
 
 ━━━━━━━━━━━━━━━━━━━━
 
-⏰ تنبيهات وقت الإغلاق:
+⏰ <b>تنبيهات وقت الإغلاق:</b>
 
 • وقت الإغلاق:
 {CLOSE_TIME}
 (كازابلانكا)
 
 • التنبيهات:
-{
-    ", ".join(
-        str(m) + " دقيقة"
-        for m in ALERT_MINUTES_BEFORE
-    )
-}
+{", ".join(str(m) + " دقيقة" for m in ALERT_MINUTES_BEFORE)}
 قبل الإغلاق
 
 • كيتحسب P&L ديال الصفقة الحالية
@@ -2009,7 +1992,7 @@ ${DAILY_TARGET_USD}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-⚠️ تنبيهات الخسارة:
+⚠️ <b>تنبيهات الخسارة:</b>
 
 • التنبيه الأول:
 -{LOSS_ALERT_PERCENT}% من SL
@@ -2026,7 +2009,7 @@ ${DAILY_TARGET_USD}
 
 ━━━━━━━━━━━━━━━━━━━━
 
-📰 فلتر الأخبار:
+📰 <b>فلتر الأخبار:</b>
 
 • المصدر:
 Forex Factory - التقويم الاقتصادي
@@ -2047,13 +2030,10 @@ Forex Factory - التقويم الاقتصادي
 
 ━━━━━━━━━━━━━━━━━━━━
 
-🤖 MEHDI GOLD AI PRO
+🤖 <b>MEHDI GOLD AI PRO</b>
 """
-            )
 
-            print(
-                "✅ Start message sent"
-            )
+send_signal(start_message)
 
         except Exception as e:
 
