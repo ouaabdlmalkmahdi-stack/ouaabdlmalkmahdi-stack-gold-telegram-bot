@@ -1,4 +1,6 @@
+```python
 import os
+import time
 from datetime import datetime, timezone
 
 import pandas as pd
@@ -7,10 +9,11 @@ import requests
 # ============================================================
 # MEHDI GOLD AI PRO - XAU/USD ONLY
 #
-# M5  = entry
-# M15 = confirmation
+# M5  = Entry
+# M15 = Confirmation
 #
 # Source: Twelve Data
+# Optimized to reduce API-credit consumption
 # ============================================================
 
 INSTRUMENT = "XAU/USD"
@@ -21,7 +24,7 @@ TWELVE_DATA_URL = os.getenv(
 )
 
 # Replit Secret:
-# API_KEY = your Twelve Data API key
+# API_KEY = Twelve Data API key
 API_KEY = os.getenv("API_KEY", "").strip()
 
 TF_MAP = {
@@ -29,13 +32,36 @@ TF_MAP = {
     "15min": "15min",
 }
 
+# ------------------------------------------------------------
+# Data freshness
+# ------------------------------------------------------------
+
 MAX_AGE = {
-    "5min": 420,     # 7 minutes
-    "15min": 1200,   # 20 minutes
+    "5min": 420,      # 7 minutes
+    "15min": 1200,    # 20 minutes
 }
 
-CACHE_TTL = 5
+# ------------------------------------------------------------
+# CACHE
+#
+# The scanner may run frequently, but we don't want to hit
+# Twelve Data on every scan.
+# ------------------------------------------------------------
+
+CACHE_TTL = {
+    "5min": 60,       # At most 1 request/minute
+    "15min": 180,     # At most 1 request/3 minutes
+}
+
 _cache = {}
+
+# ------------------------------------------------------------
+# Rate-limit protection
+# ------------------------------------------------------------
+
+RATE_LIMIT_COOLDOWN = 900  # 15 minutes
+
+_rate_limit_until = 0
 
 
 # ============================================================
@@ -48,7 +74,11 @@ def now_utc():
 
 def parse_time(value):
     try:
-        dt = pd.to_datetime(value, utc=True, errors="coerce")
+        dt = pd.to_datetime(
+            value,
+            utc=True,
+            errors="coerce"
+        )
 
         if pd.isna(dt):
             return None
@@ -60,13 +90,16 @@ def parse_time(value):
 
 
 def is_fresh(df, timeframe):
+
     if df is None or df.empty:
         return False
 
     if "time" not in df.columns:
         return False
 
-    last = parse_time(df["time"].iloc[-1])
+    last = parse_time(
+        df["time"].iloc[-1]
+    )
 
     if last is None:
         return False
@@ -76,34 +109,66 @@ def is_fresh(df, timeframe):
         (now_utc() - last).total_seconds()
     )
 
-    allowed = MAX_AGE.get(timeframe, 420)
+    allowed = MAX_AGE.get(
+        timeframe,
+        420
+    )
 
     if age > allowed:
+
         print(
             f"❌ STALE DATA | {timeframe} | "
             f"{age:.0f}s > {allowed}s"
         )
+
         return False
 
     return True
 
 
 # ============================================================
-# TWELVE DATA REQUEST
+# TWELVE DATA
 # ============================================================
 
 def _fetch(timeframe):
 
+    global _rate_limit_until
+
     if timeframe not in TF_MAP:
+
         print(
-            f"❌ Unsupported timeframe: {timeframe}"
+            f"❌ Unsupported timeframe: "
+            f"{timeframe}"
         )
+
         return None
 
     if not API_KEY:
+
         print(
             "❌ API_KEY is missing"
         )
+
+        return None
+
+    # --------------------------------------------------------
+    # 429 protection
+    # --------------------------------------------------------
+
+    current_time = time.time()
+
+    if current_time < _rate_limit_until:
+
+        remaining = int(
+            _rate_limit_until - current_time
+        )
+
+        print(
+            f"⏳ Twelve Data rate-limit "
+            f"cooldown active | "
+            f"{remaining}s remaining"
+        )
+
         return None
 
     interval = TF_MAP[timeframe]
@@ -127,10 +192,38 @@ def _fetch(timeframe):
     except requests.RequestException as e:
 
         print(
-            f"❌ Twelve Data connection error: {e}"
+            f"❌ Twelve Data connection error: "
+            f"{e}"
         )
 
         return None
+
+    # --------------------------------------------------------
+    # RATE LIMIT
+    # --------------------------------------------------------
+
+    if response.status_code == 429:
+
+        _rate_limit_until = (
+            time.time()
+            + RATE_LIMIT_COOLDOWN
+        )
+
+        print(
+            "🚫 Twelve Data HTTP 429 | "
+            "API credits/rate limit reached"
+        )
+
+        print(
+            f"⏳ New requests paused for "
+            f"{RATE_LIMIT_COOLDOWN // 60} minutes"
+        )
+
+        return None
+
+    # --------------------------------------------------------
+    # OTHER HTTP ERRORS
+    # --------------------------------------------------------
 
     if response.status_code != 200:
 
@@ -142,6 +235,10 @@ def _fetch(timeframe):
 
         return None
 
+    # --------------------------------------------------------
+    # JSON
+    # --------------------------------------------------------
+
     try:
 
         payload = response.json()
@@ -149,14 +246,15 @@ def _fetch(timeframe):
     except ValueError:
 
         print(
-            "❌ Twelve Data returned invalid JSON"
+            "❌ Twelve Data returned "
+            "invalid JSON"
         )
 
         return None
 
-    # ========================================================
-    # API ERROR HANDLING
-    # ========================================================
+    # --------------------------------------------------------
+    # API ERROR
+    # --------------------------------------------------------
 
     if payload.get("status") == "error":
 
@@ -166,12 +264,16 @@ def _fetch(timeframe):
         )
 
         print(
-            f"❌ Twelve Data API error: {message}"
+            f"❌ Twelve Data API error: "
+            f"{message}"
         )
 
         return None
 
-    if "code" in payload and "message" in payload:
+    if (
+        "code" in payload
+        and "message" in payload
+    ):
 
         print(
             f"❌ Twelve Data error "
@@ -181,7 +283,10 @@ def _fetch(timeframe):
 
         return None
 
-    values = payload.get("values", [])
+    values = payload.get(
+        "values",
+        []
+    )
 
     if not values:
 
@@ -193,7 +298,7 @@ def _fetch(timeframe):
         return None
 
     # ========================================================
-    # BUILD DATAFRAME
+    # DATAFRAME
     # ========================================================
 
     rows = []
@@ -204,12 +309,23 @@ def _fetch(timeframe):
 
             rows.append({
                 "time": candle["datetime"],
-                "open": float(candle["open"]),
-                "high": float(candle["high"]),
-                "low": float(candle["low"]),
-                "close": float(candle["close"]),
+                "open": float(
+                    candle["open"]
+                ),
+                "high": float(
+                    candle["high"]
+                ),
+                "low": float(
+                    candle["low"]
+                ),
+                "close": float(
+                    candle["close"]
+                ),
                 "volume": float(
-                    candle.get("volume", 0) or 0
+                    candle.get(
+                        "volume",
+                        0
+                    ) or 0
                 ),
             })
 
@@ -225,7 +341,8 @@ def _fetch(timeframe):
 
         print(
             f"❌ Twelve Data: "
-            f"no valid candles | {timeframe}"
+            f"no valid candles | "
+            f"{timeframe}"
         )
 
         return None
@@ -233,7 +350,7 @@ def _fetch(timeframe):
     df = pd.DataFrame(rows)
 
     # ========================================================
-    # NORMALIZE TIME
+    # NORMALIZE
     # ========================================================
 
     df["time"] = pd.to_datetime(
@@ -260,14 +377,15 @@ def _fetch(timeframe):
     )
 
     # ========================================================
-    # DATA SIZE CHECK
+    # MINIMUM DATA
     # ========================================================
 
     if len(df) < 220:
 
         print(
             f"❌ Not enough XAU/USD candles | "
-            f"{timeframe} | {len(df)}"
+            f"{timeframe} | "
+            f"{len(df)}"
         )
 
         return None
@@ -281,7 +399,7 @@ def _fetch(timeframe):
     )
 
     # ========================================================
-    # FRESHNESS CHECK
+    # FRESHNESS
     # ========================================================
 
     if not is_fresh(
@@ -303,7 +421,7 @@ def _fetch(timeframe):
 
 
 # ============================================================
-# PUBLIC PROJECT INTERFACE
+# PUBLIC INTERFACE
 # ============================================================
 
 def get_data(
@@ -320,7 +438,8 @@ def get_data(
 
         print(
             f"🚫 SYMBOL BLOCKED | "
-            f"{symbol} | XAU/USD only"
+            f"{symbol} | "
+            f"XAU/USD only"
         )
 
         return None
@@ -332,6 +451,10 @@ def get_data(
 
     cached = _cache.get(key)
 
+    # --------------------------------------------------------
+    # CACHE
+    # --------------------------------------------------------
+
     if cached:
 
         df, saved = cached
@@ -340,15 +463,23 @@ def get_data(
             now_utc() - saved
         ).total_seconds()
 
-        if (
-            age < CACHE_TTL
-            and is_fresh(
+        ttl = CACHE_TTL.get(
+            timeframe,
+            60
+        )
+
+        if age < ttl:
+
+            if is_fresh(
                 df,
                 timeframe
-            )
-        ):
+            ):
 
-            return df
+                return df
+
+    # --------------------------------------------------------
+    # FETCH
+    # --------------------------------------------------------
 
     df = _fetch(timeframe)
 
@@ -359,7 +490,35 @@ def get_data(
             now_utc()
         )
 
-    return df
+        return df
+
+    # --------------------------------------------------------
+    # FALLBACK TO OLD CACHE
+    #
+    # If API fails but we have previous data,
+    # return it instead of crashing the strategy.
+    # --------------------------------------------------------
+
+    if cached:
+
+        old_df, saved = cached
+
+        old_age = (
+            now_utc() - saved
+        ).total_seconds()
+
+        if old_age < 1800:
+
+            print(
+                f"⚠️ Using cached "
+                f"{timeframe} data | "
+                f"cache age: "
+                f"{old_age:.0f}s"
+            )
+
+            return old_df
+
+    return None
 
 
 # ============================================================
@@ -393,14 +552,33 @@ def get_xau_m15():
 if __name__ == "__main__":
 
     print(
-        "=== MEHDI GOLD AI PRO | "
-        "Twelve Data XAU/USD ==="
+        "================================================"
+    )
+
+    print(
+        "MEHDI GOLD AI PRO"
+    )
+
+    print(
+        "Twelve Data XAU/USD"
+    )
+
+    print(
+        "Optimized API mode"
+    )
+
+    print(
+        "================================================"
     )
 
     if not API_KEY:
 
         print(
-            "❌ Set API_KEY first"
+            "❌ API_KEY is missing"
+        )
+
+        print(
+            "Set API_KEY in Replit Secrets."
         )
 
         raise SystemExit(1)
@@ -413,7 +591,8 @@ if __name__ == "__main__":
 
     print(
         "M5:",
-        "OK" if m5 is not None
+        "OK"
+        if m5 is not None
         else "NO DATA"
     )
 
@@ -425,10 +604,20 @@ if __name__ == "__main__":
 
     print(
         "M15:",
-        "OK" if m15 is not None
+        "OK"
+        if m15 is not None
         else "NO DATA"
     )
 
     print(
-        "\n=== TEST FINISHED ==="
+        "\n================================================"
     )
+
+    print(
+        "TEST FINISHED"
+    )
+
+    print(
+        "================================================"
+    )
+```
