@@ -1,4 +1,3 @@
-```python
 # market.py
 # MEHDI GOLD AI PRO
 # XAU/USD: 5min entry + 15min confirmation
