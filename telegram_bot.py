@@ -4,10 +4,8 @@ from config import BOT_TOKEN, CHAT_ID
 
 
 TELEGRAM_URL = (
-    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
 )
-
-
 def send_signal(message):
     """Send a message to Telegram."""
 
