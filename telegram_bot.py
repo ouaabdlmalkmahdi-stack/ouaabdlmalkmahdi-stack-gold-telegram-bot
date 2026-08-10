@@ -1,48 +1,49 @@
 import requests
+
 from config import BOT_TOKEN, CHAT_ID
 
-TELEGRAM_URL = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+
+TELEGRAM_URL = (
+    f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
+)
+
 
 def send_signal(message):
-if not BOT_TOKEN or not CHAT_ID:
-print("❌ Telegram: BOT_TOKEN or CHAT_ID missing")
-return False
+    """Send a message to Telegram."""
 
-```
-try:
-    response = requests.post(
-        TELEGRAM_URL,
-        data={
+    if not BOT_TOKEN or not CHAT_ID:
+        print("❌ Telegram: BOT_TOKEN or CHAT_ID missing")
+        return False
+
+    try:
+        payload = {
             "chat_id": CHAT_ID,
             "text": message,
             "parse_mode": "HTML",
-            "disable_web_page_preview": True
-        },
-        timeout=15
-    )
+            "disable_web_page_preview": True,
+        }
 
-    if response.status_code == 200:
-        print("✅ Telegram message sent")
-        return True
+        response = requests.post(
+            TELEGRAM_URL,
+            json=payload,
+            timeout=15,
+        )
 
-    print(f"❌ Telegram Error {response.status_code}")
-    print(response.text)
-    return False
+        if response.status_code == 200:
+            print("✅ Telegram message sent")
+            return True
 
-except requests.RequestException as e:
-    print(f"❌ Telegram Connection Error: {e}")
-    return False
+        print(
+            f"❌ Telegram Error "
+            f"{response.status_code}: {response.text}"
+        )
 
-except Exception as e:
-    print(f"❌ Telegram Error: {e}")
-    return False
-```
+        return False
 
-def test_telegram():
-return send_signal(
-"✅ <b>MEHDI GOLD AI PRO</b>\n"
-"Telegram connection OK 🚀"
-)
+    except requests.RequestException as e:
+        print(f"❌ Telegram connection error: {e}")
+        return False
 
-if **name** == "**main**":
-test_telegram()
+    except Exception as e:
+        print(f"❌ Telegram error: {e}")
+        return False
