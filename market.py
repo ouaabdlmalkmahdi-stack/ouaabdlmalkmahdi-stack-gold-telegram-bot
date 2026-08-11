@@ -1,16 +1,15 @@
+```python
 # -*- coding: utf-8 -*-
+
 """
 MEHDI GOLD AI PRO V5
-Dual-API market engine for XAU/USD
-M5 + M15
+LSE PRIMARY + TWELVE DATA BACKUP + GOLD API LAST FALLBACK
 
-Primary API:
-    Twelve Data
+XAU/USD ONLY
+M5 ENTRY
+M15 CONFIRMATION
 
-Fallback:
-    Gold API live price + local cache
-
-Existing project interface:
+MAIN INTERFACE:
     get_data("XAU/USD", "5min")
     get_data("XAU/USD", "15min")
 """
@@ -18,7 +17,7 @@ Existing project interface:
 import os
 import json
 import time
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pandas as pd
 import requests
@@ -28,30 +27,28 @@ import requests
 # CONFIG
 # ============================================================
 
-try:
-    from config import API_KEY
-except Exception:
-    API_KEY = os.getenv("API_KEY", "")
-
-API_KEY = (API_KEY or "").strip()
-
 SYMBOL = "XAU/USD"
 
-TWELVE_DATA_URL = "https://api.twelvedata.com/time_series"
-GOLD_API_URL = "https://api.gold-api.com/price/XAU"
+LSE_API_KEY = os.getenv("LSE_API_KEY", "").strip()
+TWELVE_API_KEY = os.getenv("API_KEY", "").strip()
 
 CACHE_FILE = "market_cache.json"
 
 MIN_CANDLES = 220
 MAX_CANDLES = 500
 
-REQUEST_TIMEOUT = 10
+REQUEST_TIMEOUT = 15
 
-# Prevent hammering APIs
-REQUEST_COOLDOWN = 30
+# Do not hammer APIs
+LSE_COOLDOWN = 20
+TWELVE_COOLDOWN = 60
+GOLD_COOLDOWN = 20
 
 _last_call = {
-    "twelve": 0.0,
+    "lse_5m": 0.0,
+    "lse_15m": 0.0,
+    "twelve_5m": 0.0,
+    "twelve_15m": 0.0,
     "gold": 0.0,
 }
 
@@ -60,7 +57,7 @@ _last_call = {
 # TIME
 # ============================================================
 
-def now_utc():
+def utc_now():
     return datetime.now(timezone.utc)
 
 
@@ -69,44 +66,33 @@ def now_utc():
 # ============================================================
 
 def load_cache():
-    """
-    Load local historical cache.
-
-    Structure:
-    {
-        "5min": [...],
-        "15min": [...]
-    }
-    """
 
     if not os.path.exists(CACHE_FILE):
+
         return {
             "5min": [],
             "15min": [],
         }
 
     try:
+
         with open(
             CACHE_FILE,
             "r",
             encoding="utf-8",
         ) as f:
-            data = json.load(f)
 
-        if not isinstance(data, dict):
-            return {
-                "5min": [],
-                "15min": [],
-            }
+            data = json.load(f)
 
         return {
             "5min": data.get("5min", []),
             "15min": data.get("15min", []),
         }
 
-    except Exception as exc:
+    except Exception as e:
+
         print(
-            f"⚠️ Cache read error: {exc}"
+            f"⚠️ Cache read error: {e}"
         )
 
         return {
@@ -116,18 +102,17 @@ def load_cache():
 
 
 def save_cache(cache):
-    """
-    Save market cache safely.
-    """
 
     try:
-        tmp_file = CACHE_FILE + ".tmp"
+
+        temp = CACHE_FILE + ".tmp"
 
         with open(
-            tmp_file,
+            temp,
             "w",
             encoding="utf-8",
         ) as f:
+
             json.dump(
                 cache,
                 f,
@@ -135,48 +120,95 @@ def save_cache(cache):
             )
 
         os.replace(
-            tmp_file,
+            temp,
             CACHE_FILE,
         )
 
-    except Exception as exc:
+    except Exception as e:
+
         print(
-            f"⚠️ Cache save error: {exc}"
+            f"⚠️ Cache save error: {e}"
         )
 
 
 # ============================================================
-# DATA NORMALIZATION
+# NORMALIZE DATA
 # ============================================================
 
 def normalize(df):
-    """
-    Normalize DataFrame to the format expected by strategy.py.
-    """
 
-    if df is None or df.empty:
+    if df is None:
         return None
 
+    if df.empty:
+        return None
+
+    df = df.copy()
+
+    # -----------------------------
+    # Find time column
+    # -----------------------------
+
+    if "time" not in df.columns:
+
+        for candidate in [
+            "datetime",
+            "date",
+            "timestamp",
+            "t",
+        ]:
+
+            if candidate in df.columns:
+
+                df["time"] = df[candidate]
+
+                break
+
+    if "time" not in df.columns:
+
+        return None
+
+    # -----------------------------
+    # Standard OHLC names
+    # -----------------------------
+
+    rename_map = {
+        "o": "open",
+        "h": "high",
+        "l": "low",
+        "c": "close",
+        "v": "volume",
+    }
+
+    for old, new in rename_map.items():
+
+        if (
+            old in df.columns
+            and new not in df.columns
+        ):
+
+            df[new] = df[old]
+
     required = [
-        "time",
         "open",
         "high",
         "low",
         "close",
-        "volume",
     ]
 
     for column in required:
 
         if column not in df.columns:
 
-            if column == "volume":
-                df[column] = 0
+            return None
 
-            else:
-                return None
+    if "volume" not in df.columns:
 
-    df = df.copy()
+        df["volume"] = 0
+
+    # -----------------------------
+    # Convert
+    # -----------------------------
 
     df["time"] = pd.to_datetime(
         df["time"],
@@ -184,15 +216,13 @@ def normalize(df):
         errors="coerce",
     )
 
-    numeric_columns = [
+    for column in [
         "open",
         "high",
         "low",
         "close",
         "volume",
-    ]
-
-    for column in numeric_columns:
+    ]:
 
         df[column] = pd.to_numeric(
             df[column],
@@ -209,6 +239,10 @@ def normalize(df):
         ]
     )
 
+    if df.empty:
+
+        return None
+
     df = (
         df
         .sort_values("time")
@@ -218,59 +252,305 @@ def normalize(df):
         .reset_index(drop=True)
     )
 
-    return df
+    return df[
+        [
+            "time",
+            "open",
+            "high",
+            "low",
+            "close",
+            "volume",
+        ]
+    ]
 
 
 # ============================================================
-# TWELVE DATA
+# SAVE DATAFRAME TO CACHE
 # ============================================================
 
-def fetch_twelve_data(interval):
-    """
-    Fetch XAU/USD candles from Twelve Data.
+def save_dataframe(
+    cache,
+    timeframe,
+    df,
+):
 
-    interval:
-        5min
-        15min
-    """
+    if df is None:
+        return
 
-    if not API_KEY:
+    if df.empty:
+        return
+
+    df = df.tail(
+        MAX_CANDLES
+    ).copy()
+
+    records = []
+
+    for _, row in df.iterrows():
+
+        records.append(
+            {
+                "time": row["time"].isoformat(),
+
+                "open": float(
+                    row["open"]
+                ),
+
+                "high": float(
+                    row["high"]
+                ),
+
+                "low": float(
+                    row["low"]
+                ),
+
+                "close": float(
+                    row["close"]
+                ),
+
+                "volume": float(
+                    row["volume"]
+                ),
+            }
+        )
+
+    cache[timeframe] = records
+
+
+# ============================================================
+# LOAD DATAFRAME FROM CACHE
+# ============================================================
+
+def cached_dataframe(
+    cache,
+    timeframe,
+):
+
+    rows = cache.get(
+        timeframe,
+        [],
+    )
+
+    if not rows:
+        return None
+
+    try:
+
+        return normalize(
+            pd.DataFrame(rows)
+        )
+
+    except Exception:
+
+        return None
+
+
+# ============================================================
+# LSE PRIMARY API
+# ============================================================
+
+def fetch_lse(interval):
+
+    if not LSE_API_KEY:
+
         print(
-            "⚠️ API_KEY is missing"
+            "⚠️ LSE_API_KEY missing"
         )
 
         return None
 
-    elapsed = (
-        time.time()
-        - _last_call["twelve"]
-    )
+    if interval == "5min":
+        lse_tf = "5m"
 
-    if elapsed < REQUEST_COOLDOWN:
+    elif interval == "15min":
+        lse_tf = "15m"
+
+    else:
+
         return None
 
-    _last_call["twelve"] = time.time()
+    key_name = (
+        f"lse_{interval}"
+    )
+
+    if (
+        time.time()
+        - _last_call[key_name]
+        < LSE_COOLDOWN
+    ):
+
+        return None
+
+    _last_call[key_name] = time.time()
+
+    # Need enough history for:
+    # EMA200 + strategy calculations.
+    #
+    # 5m  -> 3 days gives plenty
+    # 15m -> 4 days gives plenty
+
+    days = 4
+
+    start = (
+        utc_now()
+        - timedelta(days=days)
+    )
+
+    start_string = start.strftime(
+        "%Y-%m-%d"
+    )
+
+    try:
+
+        # Official LSE Python client.
+        #
+        # Package:
+        #     lse-data
+        #
+        # Import:
+        #     from lse import LSE
+
+        from lse import LSE
+
+    except ImportError:
+
+        print(
+            "❌ Missing LSE package."
+        )
+
+        print(
+            "👉 Add this to requirements.txt:"
+        )
+
+        print(
+            "lse-data"
+        )
+
+        return None
+
+    try:
+
+        client = LSE(
+            api_key=LSE_API_KEY
+        )
+
+        df = client.candles(
+            SYMBOL,
+            lse_tf,
+            start=start_string,
+        )
+
+        if df is None:
+
+            return None
+
+        # LSE normally returns pandas
+        # DataFrame, but handle lists too.
+
+        if not isinstance(
+            df,
+            pd.DataFrame,
+        ):
+
+            df = pd.DataFrame(df)
+
+        df = normalize(df)
+
+        if df is None:
+
+            print(
+                f"⚠️ LSE returned no "
+                f"usable {interval} data"
+            )
+
+            return None
+
+        if len(df) < MIN_CANDLES:
+
+            print(
+                f"⚠️ LSE {interval} "
+                f"only {len(df)}/"
+                f"{MIN_CANDLES} candles"
+            )
+
+            return df
+
+        print(
+            f"✅ LSE XAU/USD | "
+            f"{interval} | "
+            f"{len(df)} candles | "
+            f"Last: "
+            f"{df['time'].iloc[-1]} | "
+            f"Close: "
+            f"{df['close'].iloc[-1]}"
+        )
+
+        return df.tail(
+            MAX_CANDLES
+        ).reset_index(
+            drop=True
+        )
+
+    except Exception as e:
+
+        print(
+            f"⚠️ LSE {interval} error: "
+            f"{e}"
+        )
+
+        return None
+
+
+# ============================================================
+# TWELVE DATA BACKUP
+# ============================================================
+
+def fetch_twelve(interval):
+
+    if not TWELVE_API_KEY:
+
+        return None
+
+    key_name = (
+        f"twelve_{interval}"
+    )
+
+    if (
+        time.time()
+        - _last_call[key_name]
+        < TWELVE_COOLDOWN
+    ):
+
+        return None
+
+    _last_call[key_name] = time.time()
+
+    url = (
+        "https://api.twelvedata.com/"
+        "time_series"
+    )
 
     params = {
-        "symbol": "XAU/USD",
+        "symbol": SYMBOL,
         "interval": interval,
         "outputsize": 350,
-        "apikey": API_KEY,
+        "apikey": TWELVE_API_KEY,
         "format": "JSON",
     }
 
     try:
 
         response = requests.get(
-            TWELVE_DATA_URL,
+            url,
             params=params,
             timeout=REQUEST_TIMEOUT,
         )
 
-    except requests.RequestException as exc:
+    except requests.RequestException as e:
 
         print(
-            f"⚠️ Twelve Data connection error: {exc}"
+            f"⚠️ Twelve Data connection "
+            f"error: {e}"
         )
 
         return None
@@ -279,8 +559,7 @@ def fetch_twelve_data(interval):
 
         print(
             f"⚠️ Twelve Data HTTP "
-            f"{response.status_code}: "
-            f"{response.text[:250]}"
+            f"{response.status_code}"
         )
 
         return None
@@ -289,36 +568,28 @@ def fetch_twelve_data(interval):
 
         payload = response.json()
 
-    except ValueError:
-
-        print(
-            "⚠️ Twelve Data invalid JSON"
-        )
+    except Exception:
 
         return None
 
-    # API error
     if payload.get("code"):
 
-        code = payload.get("code")
-
-        message = payload.get(
-            "message",
-            "",
+        code = payload.get(
+            "code"
         )
 
         if code == 429:
 
             print(
-                "⏳ Twelve Data daily/rate "
-                "limit active"
+                "⏳ Twelve Data 429 "
+                "ignored — LSE is primary."
             )
 
         else:
 
             print(
                 f"⚠️ Twelve Data error "
-                f"{code}: {message}"
+                f"{code}"
             )
 
         return None
@@ -328,11 +599,6 @@ def fetch_twelve_data(interval):
     )
 
     if not values:
-
-        print(
-            "⚠️ Twelve Data returned "
-            "no values"
-        )
 
         return None
 
@@ -344,7 +610,9 @@ def fetch_twelve_data(interval):
 
             rows.append(
                 {
-                    "time": item["datetime"],
+                    "time": item[
+                        "datetime"
+                    ],
 
                     "open": float(
                         item["open"]
@@ -372,348 +640,95 @@ def fetch_twelve_data(interval):
                 }
             )
 
-        except (
-            KeyError,
-            TypeError,
-            ValueError,
-        ):
+        except Exception:
 
             continue
 
     if not rows:
 
-        print(
-            "⚠️ Twelve Data produced "
-            "no valid candles"
-        )
-
         return None
 
-    return normalize(
+    df = normalize(
         pd.DataFrame(rows)
     )
 
+    if df is not None:
+
+        print(
+            f"🔁 Twelve Data backup | "
+            f"{interval} | "
+            f"{len(df)} candles"
+        )
+
+    return df
+
 
 # ============================================================
-# GOLD API FALLBACK
+# GOLD API LIVE PRICE
 # ============================================================
 
 def fetch_gold_price():
-    """
-    Fetch current XAU/USD gold price.
 
-    This endpoint provides a current price,
-    not historical M5/M15 candles.
-    """
-
-    elapsed = (
+    if (
         time.time()
         - _last_call["gold"]
-    )
+        < GOLD_COOLDOWN
+    ):
 
-    if elapsed < REQUEST_COOLDOWN:
         return None
 
     _last_call["gold"] = time.time()
 
+    url = (
+        "https://api.gold-api.com/"
+        "price/XAU"
+    )
+
     try:
 
         response = requests.get(
-            GOLD_API_URL,
+            url,
             timeout=REQUEST_TIMEOUT,
         )
 
-    except requests.RequestException as exc:
-
-        print(
-            f"⚠️ Gold API connection error: {exc}"
-        )
+    except requests.RequestException:
 
         return None
 
     if response.status_code != 200:
 
-        print(
-            f"⚠️ Gold API HTTP "
-            f"{response.status_code}"
-        )
-
         return None
 
     try:
 
-        payload = response.json()
+        data = response.json()
 
-        price = float(
-            payload["price"]
+        return float(
+            data["price"]
         )
 
-    except (
-        ValueError,
-        TypeError,
-        KeyError,
-    ):
-
-        print(
-            "⚠️ Gold API returned "
-            "invalid price"
-        )
+    except Exception:
 
         return None
 
-    return price
-
 
 # ============================================================
-# BUILD LIVE M5 CANDLE
-# ============================================================
-
-def update_live_m5(cache):
-    """
-    Add/update the current M5 candle
-    using the live Gold API price.
-
-    No fake historical candles are created.
-    """
-
-    price = fetch_gold_price()
-
-    if price is None:
-        return cache
-
-    current_time = now_utc()
-
-    candle_minute = (
-        current_time.minute // 5
-    ) * 5
-
-    candle_time = current_time.replace(
-        minute=candle_minute,
-        second=0,
-        microsecond=0,
-    )
-
-    candle_key = (
-        candle_time.isoformat()
-    )
-
-    candles = cache.get(
-        "5min",
-        [],
-    )
-
-    current = None
-
-    for candle in candles:
-
-        if candle.get(
-            "time"
-        ) == candle_key:
-
-            current = candle
-            break
-
-    # New candle
-    if current is None:
-
-        candles.append(
-            {
-                "time": candle_key,
-
-                "open": price,
-
-                "high": price,
-
-                "low": price,
-
-                "close": price,
-
-                "volume": 0,
-            }
-        )
-
-    # Existing candle
-    else:
-
-        current["high"] = max(
-            float(
-                current["high"]
-            ),
-            price,
-        )
-
-        current["low"] = min(
-            float(
-                current["low"]
-            ),
-            price,
-        )
-
-        current["close"] = price
-
-    candles.sort(
-        key=lambda x: x["time"]
-    )
-
-    cache["5min"] = candles[
-        -MAX_CANDLES:
-    ]
-
-    return cache
-
-
-# ============================================================
-# CACHE -> DATAFRAME
-# ============================================================
-
-def get_cached_df(
-    cache,
-    timeframe,
-):
-    rows = cache.get(
-        timeframe,
-        [],
-    )
-
-    if not rows:
-        return None
-
-    return normalize(
-        pd.DataFrame(rows)
-    )
-
-
-# ============================================================
-# BUILD M15 FROM M5
-# ============================================================
-
-def build_m15_from_m5(df5):
-    """
-    Safely aggregate M5 candles into M15 candles.
-    """
-
-    if df5 is None:
-        return None
-
-    if df5.empty:
-        return None
-
-    df = df5.copy()
-
-    df["time"] = pd.to_datetime(
-        df["time"],
-        utc=True,
-        errors="coerce",
-    )
-
-    df = df.dropna(
-        subset=["time"]
-    )
-
-    if df.empty:
-        return None
-
-    df = df.set_index(
-        "time"
-    )
-
-    result = (
-        df
-        .resample("15min")
-        .agg(
-            {
-                "open": "first",
-
-                "high": "max",
-
-                "low": "min",
-
-                "close": "last",
-
-                "volume": "sum",
-            }
-        )
-        .dropna(
-            subset=[
-                "open",
-                "high",
-                "low",
-                "close",
-            ]
-        )
-        .reset_index()
-    )
-
-    return normalize(
-        result
-    )
-
-
-# ============================================================
-# STORE DATAFRAME
-# ============================================================
-
-def store_dataframe(
-    cache,
-    timeframe,
-    df,
-):
-    if df is None:
-        return
-
-    if df.empty:
-        return
-
-    stored = df.tail(
-        MAX_CANDLES
-    ).copy()
-
-    stored["time"] = (
-        stored["time"]
-        .dt.strftime(
-            "%Y-%m-%dT%H:%M:%S%z"
-        )
-    )
-
-    cache[timeframe] = (
-        stored.to_dict(
-            "records"
-        )
-    )
-
-
-# ============================================================
-# MAIN INTERFACE
+# GET DATA
 # ============================================================
 
 def get_data(
     symbol,
     timeframe="5min",
 ):
-    """
-    Main interface used by main.py.
-
-    Returns:
-        pandas.DataFrame
-        or None
-    """
-
-    # --------------------------------------------------------
-    # SYMBOL LOCK
-    # --------------------------------------------------------
 
     if symbol != SYMBOL:
 
         print(
-            f"🚫 SYMBOL BLOCKED | "
-            f"{symbol} | XAU/USD only"
+            f"🚫 Unsupported symbol: "
+            f"{symbol}"
         )
 
         return None
-
-    # --------------------------------------------------------
-    # TIMEFRAME CHECK
-    # --------------------------------------------------------
 
     if timeframe not in (
         "5min",
@@ -730,10 +745,10 @@ def get_data(
     cache = load_cache()
 
     # ========================================================
-    # PRIMARY: TWELVE DATA
+    # 1 — LSE PRIMARY
     # ========================================================
 
-    df = fetch_twelve_data(
+    df = fetch_lse(
         timeframe
     )
 
@@ -742,7 +757,7 @@ def get_data(
         and len(df) >= MIN_CANDLES
     ):
 
-        store_dataframe(
+        save_dataframe(
             cache,
             timeframe,
             df,
@@ -752,158 +767,105 @@ def get_data(
             cache
         )
 
-        print(
-            f"✅ Twelve Data XAU/USD | "
-            f"{timeframe} | "
-            f"{len(df)} candles | "
-            f"Last: "
-            f"{df['time'].iloc[-1]} | "
-            f"Close: "
-            f"{df['close'].iloc[-1]}"
-        )
-
-        return (
-            df
-            .tail(MAX_CANDLES)
-            .reset_index(
-                drop=True
-            )
-        )
+        return df
 
     # ========================================================
-    # FALLBACK: GOLD API
+    # 2 — TWELVE DATA BACKUP
     # ========================================================
 
-    cache = update_live_m5(
-        cache
-    )
-
-    save_cache(
-        cache
-    )
-
-    # ========================================================
-    # M5
-    # ========================================================
-
-    if timeframe == "5min":
-
-        df5 = get_cached_df(
-            cache,
-            "5min",
-        )
-
-        count = (
-            0
-            if df5 is None
-            else len(df5)
-        )
-
-        if (
-            df5 is not None
-            and count >= MIN_CANDLES
-        ):
-
-            print(
-                f"✅ Gold fallback cache | "
-                f"5min | "
-                f"{count} candles | "
-                f"Close: "
-                f"{df5['close'].iloc[-1]}"
-            )
-
-            return (
-                df5
-                .tail(MAX_CANDLES)
-                .reset_index(
-                    drop=True
-                )
-            )
-
-        print(
-            f"⏳ Gold API fallback warming | "
-            f"5min | "
-            f"{count}/{MIN_CANDLES} "
-            f"completed candles"
-        )
-
-        return None
-
-    # ========================================================
-    # M15 FROM M5
-    # ========================================================
-
-    df5 = get_cached_df(
-        cache,
-        "5min",
-    )
-
-    if df5 is None:
-
-        print(
-            "⚠️ Gold API fallback "
-            "unavailable | "
-            "15min | "
-            "No historical cache"
-        )
-
-        return None
-
-    df15 = build_m15_from_m5(
-        df5
-    )
-
-    count = (
-        0
-        if df15 is None
-        else len(df15)
+    df = fetch_twelve(
+        timeframe
     )
 
     if (
-        df15 is not None
-        and count >= MIN_CANDLES
+        df is not None
+        and len(df) >= MIN_CANDLES
     ):
 
-        store_dataframe(
+        save_dataframe(
             cache,
-            "15min",
-            df15,
+            timeframe,
+            df,
         )
 
         save_cache(
             cache
         )
 
-        print(
-            f"✅ Gold fallback M15 | "
-            f"{count} candles | "
-            f"Close: "
-            f"{df15['close'].iloc[-1]}"
+        return df.tail(
+            MAX_CANDLES
+        ).reset_index(
+            drop=True
         )
 
-        return (
-            df15
-            .tail(MAX_CANDLES)
-            .reset_index(
-                drop=True
-            )
+    # ========================================================
+    # 3 — CACHE
+    # ========================================================
+
+    cached = cached_dataframe(
+        cache,
+        timeframe,
+    )
+
+    if (
+        cached is not None
+        and len(cached) >= MIN_CANDLES
+    ):
+
+        print(
+            f"♻️ Local cache | "
+            f"{timeframe} | "
+            f"{len(cached)} candles"
         )
+
+        return cached.tail(
+            MAX_CANDLES
+        ).reset_index(
+            drop=True
+        )
+
+    # ========================================================
+    # 4 — GOLD LIVE PRICE
+    # ========================================================
+    #
+    # IMPORTANT:
+    # We do NOT manufacture 220
+    # historical candles.
+    #
+    # Gold API is live-price backup only.
+    #
+
+    price = fetch_gold_price()
+
+    if price is not None:
+
+        print(
+            f"⚠️ Gold live fallback | "
+            f"{timeframe} | "
+            f"Price: {price}"
+        )
+
+    count = (
+        0
+        if cached is None
+        else len(cached)
+    )
 
     print(
-        f"⏳ Gold API fallback warming | "
-        f"15min | "
+        f"⏳ XAU/USD {timeframe}: "
         f"{count}/{MIN_CANDLES} "
-        f"completed candles"
+        f"historical candles"
     )
 
     return None
 
 
 # ============================================================
-# CONVENIENCE FUNCTIONS
+# SHORTCUTS
 # ============================================================
 
 def get_xau_m5():
+
     return get_data(
         "XAU/USD",
         "5min",
@@ -911,6 +873,7 @@ def get_xau_m5():
 
 
 def get_xau_m15():
+
     return get_data(
         "XAU/USD",
         "15min",
@@ -918,7 +881,7 @@ def get_xau_m15():
 
 
 # ============================================================
-# DIRECT TEST
+# TEST
 # ============================================================
 
 if __name__ == "__main__":
@@ -932,7 +895,11 @@ if __name__ == "__main__":
     )
 
     print(
-        "DUAL API XAU/USD MARKET ENGINE"
+        "LSE PRIMARY MARKET DATA"
+    )
+
+    print(
+        "XAU/USD M5 + M15"
     )
 
     print(
@@ -941,18 +908,23 @@ if __name__ == "__main__":
 
     m5 = get_xau_m5()
 
+    print()
+
     m15 = get_xau_m15()
+
+    print()
 
     print(
         "M5:",
-        "OK"
+        "READY"
         if m5 is not None
         else "NO DATA",
     )
 
     print(
         "M15:",
-        "OK"
+        "READY"
         if m15 is not None
         else "NO DATA",
     )
+```
