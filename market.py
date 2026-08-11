@@ -44,10 +44,10 @@ TWELVE_COOLDOWN = 60
 GOLD_COOLDOWN = 20
 
 _last_call = {
-    "lse_5m": 0.0,
-    "lse_15m": 0.0,
-    "twelve_5m": 0.0,
-    "twelve_15m": 0.0,
+    "lse_5min": 0.0,
+    "lse_15min": 0.0,
+    "twelve_5min": 0.0,
+    "twelve_15min": 0.0,
     "gold": 0.0,
 }
 
