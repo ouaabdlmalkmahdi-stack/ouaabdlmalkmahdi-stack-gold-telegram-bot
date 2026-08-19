@@ -4,25 +4,34 @@
 MEHDI GOLD AI PRO V6
 ====================
 
-Market Data Engine
-XAU/USD
-M5 + M15
+FREE MARKET DATA ENGINE
+XAU/USD only
+
+Source:
+    XAUS - free XAU/USD intraday API
+
+No API key required.
+
+Source endpoint:
+    https://xaus.com/api/v1/intraday
+
+The API provides XAU/USD spot observations sampled
+approximately every 2 minutes.
+
+This module converts those observations into:
+    M5
+    M15
 
 Compatible with:
+
     from market import get_data
 
-Provider:
-    GoldPrice.dev
+Examples:
 
-Environment variable:
-    GOLDPRICE_API_KEY
-
-Example:
     df5 = get_data("XAU/USD", "5min", 350)
     df15 = get_data("XAU/USD", "15min", 350)
 """
 
-import os
 import time
 import requests
 import pandas as pd
@@ -32,77 +41,38 @@ import pandas as pd
 # CONFIG
 # ============================================================
 
-API_KEY = (
-    os.getenv("GOLDPRICE_API_KEY")
-    or ""
-).strip()
-
 SYMBOL = "XAU/USD"
 
-BASE_URL = "https://api.goldprice.dev/v1/history"
+BASE_URL = "https://xaus.com/api/v1/intraday"
 
 REQUEST_TIMEOUT = 20
 
-DEFAULT_LIMIT = 350
+# We request 48h because V6 needs at least 220 candles.
+# 48h gives plenty of data for both M5 and M15.
+HOURS = 48
 
-MAX_LIMIT = 10000
+# Number of candles requested by the V6 engine.
+DEFAULT_OUTPUT_SIZE = 350
 
-# Cache prevents unnecessary repeated API requests.
-CACHE_SECONDS = {
-    "5min": 45,
-    "15min": 120,
-}
+# Cache the raw 2-minute series.
+# This is important to avoid unnecessary requests.
+CACHE_SECONDS = 90
 
-_CACHE = {}
-
-
-# ============================================================
-# INTERVAL CONVERSION
-# ============================================================
-
-def _normalize_interval(interval):
-    """
-    Convert project intervals to GoldPrice.dev format.
-    """
-
-    value = str(interval).strip().lower()
-
-    mapping = {
-        "1min": "1m",
-        "1m": "1m",
-
-        "5min": "5m",
-        "5m": "5m",
-
-        "15min": "15m",
-        "15m": "15m",
-
-        "30min": "30m",
-        "30m": "30m",
-
-        "1h": "1h",
-        "60min": "1h",
-    }
-
-    if value not in mapping:
-        raise ValueError(
-            f"Unsupported interval: {interval}"
-        )
-
-    return mapping[value]
+_RAW_CACHE = None
+_RAW_CACHE_TIME = 0.0
 
 
 # ============================================================
-# SYMBOL CONVERSION
+# SYMBOL
 # ============================================================
 
 def _normalize_symbol(symbol):
     """
-    GoldPrice.dev accepts XAU/USD and XAU-USD-SPOT.
+    Normalize project symbol.
     """
 
     if not symbol:
-        return "XAU/USD"
+        return SYMBOL
 
     value = str(symbol).strip().upper()
 
@@ -110,94 +80,42 @@ def _normalize_symbol(symbol):
         "XAU/USD",
         "XAUUSD",
         "XAU-USD",
-        "XAU-USD-SPOT",
+        "XAU",
     ):
-        return "XAU/USD"
+        return SYMBOL
 
     return value
 
 
 # ============================================================
-# REQUEST
+# FETCH XAUS INTRADAY
 # ============================================================
 
-def _request(
-    symbol,
-    interval,
-    limit,
-):
+def _fetch_intraday():
     """
-    Request historical intraday bars.
+    Download free XAU/USD intraday observations.
 
-    Returns:
-        list[dict] or None
+    No API key is required.
     """
 
-    if not API_KEY:
-        print(
-            "❌ GOLDPRICE_API_KEY missing"
-        )
-        return None
+    global _RAW_CACHE
+    global _RAW_CACHE_TIME
 
-    provider_symbol = _normalize_symbol(
-        symbol
-    )
+    now = time.time()
 
-    provider_interval = _normalize_interval(
-        interval
-    )
+    # --------------------------------------------------------
+    # CACHE
+    # --------------------------------------------------------
 
-    limit = max(
-        1,
-        min(
-            int(limit),
-            MAX_LIMIT
-        )
-    )
-
-    # GoldPrice.dev requires from/to.
-    # We request enough recent history to
-    # cover the required number of candles.
-
-    minutes_per_bar = {
-        "1m": 1,
-        "5m": 5,
-        "15m": 15,
-        "30m": 30,
-        "1h": 60,
-    }[provider_interval]
-
-    # Add safety margin.
-    total_minutes = (
-        minutes_per_bar
-        * limit
-        * 1.20
-    )
-
-    now = pd.Timestamp.now(
-        tz="UTC"
-    )
-
-    start = (
-        now
-        - pd.Timedelta(
-            minutes=total_minutes
-        )
-    )
+    if (
+        _RAW_CACHE is not None
+        and now - _RAW_CACHE_TIME < CACHE_SECONDS
+    ):
+        return _RAW_CACHE.copy()
 
     params = {
-        "symbol": provider_symbol,
-        "interval": provider_interval,
-        "from": start.isoformat(),
-        "to": now.isoformat(),
-        "limit": limit,
-    }
-
-    headers = {
-        "Authorization": (
-            f"Bearer {API_KEY}"
-        ),
-        "Accept": "application/json",
+        "symbol": "xau",
+        "hours": HOURS,
     }
 
     try:
@@ -205,71 +123,47 @@ def _request(
         response = requests.get(
             BASE_URL,
             params=params,
-            headers=headers,
             timeout=REQUEST_TIMEOUT,
+            headers={
+                "Accept": "application/json",
+                "User-Agent": (
+                    "MEHDI-GOLD-AI-PRO-V6"
+                ),
+            },
         )
 
     except requests.RequestException as exc:
 
         print(
-            f"❌ Market request error: "
-            f"{exc}"
+            f"❌ XAUS request error: {exc}"
         )
 
         return None
 
     # --------------------------------------------------------
-    # Rate limit
+    # STATUS
     # --------------------------------------------------------
 
     if response.status_code == 429:
 
-        retry_after = response.headers.get(
-            "Retry-After"
-        )
-
-        if retry_after:
-
-            print(
-                "❌ Market HTTP 429 | "
-                f"Retry-After: "
-                f"{retry_after}s"
-            )
-
-        else:
-
-            print(
-                "❌ Market HTTP 429 | "
-                "Rate limit reached"
-            )
-
-        return None
-
-    # --------------------------------------------------------
-    # Authentication
-    # --------------------------------------------------------
-
-    if response.status_code in (
-        401,
-        403,
-    ):
-
         print(
-            f"❌ Market HTTP "
-            f"{response.status_code} | "
-            "Check GOLDPRICE_API_KEY"
+            "❌ XAUS HTTP 429 | "
+            "Rate limit"
         )
 
-        return None
+        # If we have old data, use it.
+        if _RAW_CACHE is not None:
+            print(
+                "⚠️ Using cached market data"
+            )
+            return _RAW_CACHE.copy()
 
-    # --------------------------------------------------------
-    # Other errors
-    # --------------------------------------------------------
+        return None
 
     if response.status_code != 200:
 
         print(
-            f"❌ Market HTTP "
+            f"❌ XAUS HTTP "
             f"{response.status_code}"
         )
 
@@ -279,6 +173,12 @@ def _request(
             )
         except Exception:
             pass
+
+        if _RAW_CACHE is not None:
+            print(
+                "⚠️ Using cached market data"
+            )
+            return _RAW_CACHE.copy()
 
         return None
 
@@ -293,184 +193,147 @@ def _request(
     except ValueError:
 
         print(
-            "❌ Market returned invalid JSON"
+            "❌ XAUS returned invalid JSON"
         )
 
         return None
 
     # --------------------------------------------------------
-    # API error
+    # DATA STATE
     # --------------------------------------------------------
 
-    if isinstance(data, dict):
+    data_state = data.get(
+        "data_state",
+        {}
+    )
 
-        if data.get("error"):
+    status = data_state.get(
+        "status"
+    )
 
-            print(
-                "❌ Market API error: "
-                f"{data.get('error')}"
-            )
-
-            return None
-
-        if data.get("status") == "error":
-
-            print(
-                "❌ Market API error: "
-                f"{data.get('message', 'Unknown')}"
-            )
-
-            return None
-
-    # --------------------------------------------------------
-    # Bars
-    # --------------------------------------------------------
-
-    bars = None
-
-    if isinstance(data, dict):
-
-        bars = data.get(
-            "bars"
-        )
-
-        if bars is None:
-
-            bars = data.get(
-                "data"
-            )
-
-    elif isinstance(data, list):
-
-        bars = data
-
-    if not bars:
+    if status == "unavailable":
 
         print(
-            f"❌ No bars | "
-            f"{symbol} | "
-            f"{interval}"
+            "❌ XAUS data unavailable"
         )
 
         return None
 
-    return bars
+    if status == "stale":
 
+        age = data_state.get(
+            "age_seconds"
+        )
 
-# ============================================================
-# BAR PARSER
-# ============================================================
+        print(
+            f"⚠️ XAUS data stale"
+            f" | age={age}s"
+        )
 
-def _parse_bars(
-    bars
-):
-    """
-    Convert provider response to
-    standard pandas OHLCV dataframe.
-    """
+    # --------------------------------------------------------
+    # POINTS
+    # --------------------------------------------------------
 
-    if not bars:
+    points = data.get(
+        "points"
+    )
+
+    if not points:
+
+        print(
+            "❌ XAUS returned "
+            "no intraday points"
+        )
+
+        return None
+
+    # --------------------------------------------------------
+    # CONVERT TO DATAFRAME
+    # --------------------------------------------------------
+
+    rows = []
+
+    for point in points:
+
+        if not isinstance(
+            point,
+            dict
+        ):
+            continue
+
+        timestamp = (
+            point.get("t")
+            or point.get("time")
+            or point.get("timestamp")
+        )
+
+        price = (
+            point.get("p")
+            or point.get("price")
+        )
+
+        if timestamp is None:
+            continue
+
+        if price is None:
+            continue
+
+        try:
+
+            price = float(price)
+
+        except (
+            TypeError,
+            ValueError,
+        ):
+
+            continue
+
+        try:
+
+            # XAUS uses ISO timestamps.
+            dt = pd.to_datetime(
+                timestamp,
+                utc=True,
+            )
+
+        except Exception:
+
+            continue
+
+        rows.append(
+            {
+                "datetime": dt,
+                "price": price,
+            }
+        )
+
+    if not rows:
+
+        print(
+            "❌ XAUS points could "
+            "not be parsed"
+        )
+
         return None
 
     df = pd.DataFrame(
-        bars
-    )
-
-    if df.empty:
-        return None
-
-    # --------------------------------------------------------
-    # Rename possible provider fields
-    # --------------------------------------------------------
-
-    rename_map = {
-        "time": "datetime",
-        "timestamp": "datetime",
-        "start": "datetime",
-        "openTime": "datetime",
-
-        "o": "open",
-        "h": "high",
-        "l": "low",
-        "c": "close",
-        "v": "volume",
-    }
-
-    df = df.rename(
-        columns=rename_map
+        rows
     )
 
     # --------------------------------------------------------
-    # Datetime
-    # --------------------------------------------------------
-
-    if "datetime" not in df.columns:
-
-        print(
-            "❌ Market data has "
-            "no datetime column"
-        )
-
-        return None
-
-    df["datetime"] = pd.to_datetime(
-        df["datetime"],
-        errors="coerce",
-        utc=True,
-    )
-
-    df = df.dropna(
-        subset=["datetime"]
-    )
-
-    # --------------------------------------------------------
-    # OHLC
-    # --------------------------------------------------------
-
-    required = [
-        "open",
-        "high",
-        "low",
-        "close",
-    ]
-
-    for col in required:
-
-        if col not in df.columns:
-
-            print(
-                f"❌ Missing OHLC "
-                f"column: {col}"
-            )
-
-            return None
-
-        df[col] = pd.to_numeric(
-            df[col],
-            errors="coerce",
-        )
-
-    # --------------------------------------------------------
-    # Volume
-    # --------------------------------------------------------
-
-    if "volume" not in df.columns:
-
-        df["volume"] = 0.0
-
-    else:
-
-        df["volume"] = pd.to_numeric(
-            df["volume"],
-            errors="coerce",
-        ).fillna(0.0)
-
-    # --------------------------------------------------------
-    # Clean
+    # CLEAN
     # --------------------------------------------------------
 
     df = df.dropna(
-        subset=required
+        subset=[
+            "datetime",
+            "price",
+        ]
+    )
+
+    df = df.sort_values(
+        "datetime"
     )
 
     df = df[
@@ -479,31 +342,146 @@ def _parse_bars(
         )
     ]
 
-    df = df.sort_values(
-        "datetime"
-    )
-
     df = df.set_index(
         "datetime"
     )
 
-    # --------------------------------------------------------
-    # Make sure index is UTC
-    # --------------------------------------------------------
+    # Keep numeric
+    df["price"] = pd.to_numeric(
+        df["price"],
+        errors="coerce",
+    )
 
-    if df.index.tz is None:
+    df = df.dropna(
+        subset=["price"]
+    )
 
-        df.index = df.index.tz_localize(
-            "UTC"
+    if df.empty:
+
+        print(
+            "❌ XAUS dataframe empty"
         )
+
+        return None
+
+    # --------------------------------------------------------
+    # CACHE
+    # --------------------------------------------------------
+
+    _RAW_CACHE = df.copy()
+    _RAW_CACHE_TIME = now
+
+    print(
+        f"✅ XAUS XAU/USD | "
+        f"{len(df)} raw points | "
+        f"Last: {df.index[-1]} | "
+        f"Price: {df['price'].iloc[-1]}"
+    )
+
+    return df
+
+
+# ============================================================
+# BUILD OHLC CANDLES
+# ============================================================
+
+def _build_candles(
+    raw,
+    timeframe,
+):
+    """
+    Convert 2-minute price observations
+    into OHLC candles.
+
+    Example:
+        5min  -> M5
+        15min -> M15
+    """
+
+    if raw is None:
+        return None
+
+    if raw.empty:
+        return None
+
+    if timeframe == "5min":
+        rule = "5min"
+
+    elif timeframe == "15min":
+        rule = "15min"
+
+    elif timeframe == "30min":
+        rule = "30min"
+
+    elif timeframe in (
+        "1h",
+        "60min",
+    ):
+        rule = "1h"
 
     else:
 
-        df.index = df.index.tz_convert(
-            "UTC"
+        print(
+            f"❌ Unsupported timeframe: "
+            f"{timeframe}"
         )
 
-    return df
+        return None
+
+    # --------------------------------------------------------
+    # OHLC
+    # --------------------------------------------------------
+
+    ohlc = raw["price"].resample(
+        rule,
+        label="right",
+        closed="right",
+    ).ohlc()
+
+    if ohlc is None:
+        return None
+
+    if ohlc.empty:
+        return None
+
+    # --------------------------------------------------------
+    # Volume
+    # --------------------------------------------------------
+    #
+    # Spot feed does not provide exchange
+    # volume. V6's VWAP code already
+    # handles zero volume by using equal
+    # weighting.
+    #
+
+    ohlc["volume"] = 0.0
+
+    # --------------------------------------------------------
+    # Remove incomplete/empty candles
+    # --------------------------------------------------------
+
+    ohlc = ohlc.dropna(
+        subset=[
+            "open",
+            "high",
+            "low",
+            "close",
+        ]
+    )
+
+    # --------------------------------------------------------
+    # Remove duplicate timestamps
+    # --------------------------------------------------------
+
+    ohlc = ohlc[
+        ~ohlc.index.duplicated(
+            keep="last"
+        )
+    ]
+
+    ohlc = ohlc.sort_index()
+
+    return ohlc
 
 
 # ============================================================
@@ -516,106 +494,122 @@ def get_candles(
     outputsize=350,
 ):
     """
-    Get XAU/USD candles.
-
-    Returns:
-        pandas.DataFrame
+    Main market candle function.
     """
+
+    normalized_symbol = (
+        _normalize_symbol(symbol)
+    )
+
+    # Only XAU/USD is supported.
+    if normalized_symbol != SYMBOL:
+
+        print(
+            f"❌ Unsupported symbol: "
+            f"{symbol}"
+        )
+
+        return None
+
+    # --------------------------------------------------------
+    # Validate interval
+    # --------------------------------------------------------
+
+    allowed = {
+        "5min",
+        "5m",
+        "15min",
+        "15m",
+        "30min",
+        "30m",
+        "1h",
+        "60min",
+    }
 
     interval = str(
         interval
     ).strip().lower()
 
-    cache_key = (
-        f"{_normalize_symbol(symbol)}"
-        f"|{interval}"
-        f"|{outputsize}"
-    )
-
-    now = time.time()
-
-    # --------------------------------------------------------
-    # Cache
-    # --------------------------------------------------------
-
-    cached = _CACHE.get(
-        cache_key
-    )
-
-    if cached:
-
-        cached_time, cached_df = cached
-
-        ttl = CACHE_SECONDS.get(
-            interval,
-            60
-        )
-
-        if (
-            now - cached_time
-            < ttl
-        ):
-
-            return cached_df.copy()
-
-    # --------------------------------------------------------
-    # Request
-    # --------------------------------------------------------
-
-    bars = _request(
-        symbol=symbol,
-        interval=interval,
-        limit=outputsize,
-    )
-
-    if not bars:
+    if interval not in allowed:
 
         print(
-            f"❌ No data | "
-            f"{symbol} | "
+            f"❌ Unsupported interval: "
             f"{interval}"
         )
 
         return None
 
+    # Normalize
+    if interval == "5m":
+        interval = "5min"
+
+    elif interval == "15m":
+        interval = "15min"
+
+    elif interval == "30m":
+        interval = "30min"
+
+    elif interval == "60min":
+        interval = "1h"
+
     # --------------------------------------------------------
-    # Parse
+    # Get raw data
     # --------------------------------------------------------
 
-    df = _parse_bars(
-        bars
+    raw = _fetch_intraday()
+
+    if raw is None:
+
+        print(
+            f"❌ No raw data | "
+            f"{SYMBOL}"
+        )
+
+        return None
+
+    # --------------------------------------------------------
+    # Build candles
+    # --------------------------------------------------------
+
+    df = _build_candles(
+        raw,
+        interval,
     )
 
     if df is None or df.empty:
 
         print(
-            f"❌ Empty dataframe | "
-            f"{symbol} | "
+            f"❌ No candles | "
+            f"{SYMBOL} | "
             f"{interval}"
         )
 
         return None
 
     # --------------------------------------------------------
-    # Keep requested size
+    # Output size
     # --------------------------------------------------------
 
-    if len(df) > outputsize:
+    try:
+
+        outputsize = int(
+            outputsize
+        )
+
+    except (
+        TypeError,
+        ValueError,
+    ):
+
+        outputsize = (
+            DEFAULT_OUTPUT_SIZE
+        )
+
+    if outputsize > 0:
 
         df = df.iloc[
             -outputsize:
         ].copy()
-
-    # --------------------------------------------------------
-    # Cache
-    # --------------------------------------------------------
-
-    _CACHE[
-        cache_key
-    ] = (
-        now,
-        df.copy()
-    )
 
     # --------------------------------------------------------
     # Log
@@ -628,18 +622,18 @@ def get_candles(
     )
 
     print(
-        f"✅ XAU/USD | "
+        f"✅ XAUS XAU/USD | "
         f"{interval} | "
         f"{len(df)} candles | "
         f"Last: {last_time} | "
-        f"Close: {last_close}"
+        f"Close: {last_close:.2f}"
     )
 
     return df
 
 
 # ============================================================
-# MAIN COMPATIBILITY FUNCTION
+# REQUIRED BY MAIN.PY
 # ============================================================
 
 def get_data(
@@ -648,21 +642,11 @@ def get_data(
     outputsize=350,
 ):
     """
-    REQUIRED BY main.py
+    Compatibility function.
 
-    Example:
+    main.py can continue using:
 
-        df5 = get_data(
-            "XAU/USD",
-            "5min",
-            350
-        )
-
-        df15 = get_data(
-            "XAU/USD",
-            "15min",
-            350
-        )
+        from market import get_data
     """
 
     return get_candles(
@@ -690,7 +674,7 @@ def get_market_data(
 
 
 def get_price(
-    symbol=SYMBOL
+    symbol=SYMBOL,
 ):
 
     df = get_data(
@@ -699,11 +683,10 @@ def get_price(
         10,
     )
 
-    if (
-        df is None
-        or df.empty
-    ):
+    if df is None:
+        return None
 
+    if df.empty:
         return None
 
     return float(
@@ -712,15 +695,19 @@ def get_price(
 
 
 # ============================================================
-# CACHE CONTROL
+# CACHE
 # ============================================================
 
 def clear_cache():
 
-    _CACHE.clear()
+    global _RAW_CACHE
+    global _RAW_CACHE_TIME
+
+    _RAW_CACHE = None
+    _RAW_CACHE_TIME = 0.0
 
     print(
-        "🧹 Market cache cleared"
+        "🧹 XAUS market cache cleared"
     )
 
 
@@ -731,7 +718,7 @@ def clear_cache():
 def test_market():
 
     print(
-        "=" * 55
+        "=" * 60
     )
 
     print(
@@ -739,25 +726,20 @@ def test_market():
     )
 
     print(
-        "MARKET DATA TEST"
+        "FREE XAUS MARKET TEST"
     )
 
     print(
-        "=" * 55
+        "=" * 60
     )
-
-    if not API_KEY:
-
-        print(
-            "❌ GOLDPRICE_API_KEY "
-            "is not configured."
-        )
-
-        return False
 
     # --------------------------------------------------------
     # M5
     # --------------------------------------------------------
+
+    print(
+        "\n📊 Testing M5..."
+    )
 
     df5 = get_data(
         "XAU/USD",
@@ -774,20 +756,24 @@ def test_market():
             "❌ M5 FAILED"
         )
 
-        return False
+    else:
 
-    print(
-        f"✅ M5 OK | "
-        f"{len(df5)} candles"
-    )
+        print(
+            f"✅ M5 OK | "
+            f"{len(df5)} candles"
+        )
 
-    print(
-        df5.tail(3)
-    )
+        print(
+            df5.tail(3)
+        )
 
     # --------------------------------------------------------
     # M15
     # --------------------------------------------------------
+
+    print(
+        "\n📊 Testing M15..."
+    )
 
     df15 = get_data(
         "XAU/USD",
@@ -804,30 +790,47 @@ def test_market():
             "❌ M15 FAILED"
         )
 
-        return False
+    else:
+
+        print(
+            f"✅ M15 OK | "
+            f"{len(df15)} candles"
+        )
+
+        print(
+            df15.tail(3)
+        )
+
+    # --------------------------------------------------------
+    # Final
+    # --------------------------------------------------------
 
     print(
-        f"✅ M15 OK | "
-        f"{len(df15)} candles"
+        "\n" + "=" * 60
     )
+
+    if (
+        df5 is not None
+        and not df5.empty
+        and df15 is not None
+        and not df15.empty
+    ):
+
+        print(
+            "✅ MARKET TEST PASSED"
+        )
+
+        return True
 
     print(
-        df15.tail(3)
+        "❌ MARKET TEST FAILED"
     )
 
-    print(
-        "=" * 55
-    )
-
-    print(
-        "✅ MARKET TEST PASSED"
-    )
-
-    return True
+    return False
 
 
 # ============================================================
-# DIRECT EXECUTION
+# DIRECT RUN
 # ============================================================
 
 if __name__ == "__main__":
