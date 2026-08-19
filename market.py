@@ -1,4 +1,3 @@
-```python
 # -*- coding: utf-8 -*-
 """
 MEHDI GOLD AI PRO V6 - QUALITY GOLD ENGINE
@@ -1659,4 +1658,3 @@ def reset_all_statistics():
     print(
         "🧹 V6 statistics reset"
     )
-```
