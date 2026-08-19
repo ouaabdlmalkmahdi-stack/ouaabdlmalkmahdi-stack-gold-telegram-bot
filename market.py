@@ -1,928 +1,1662 @@
+```python
 # -*- coding: utf-8 -*-
-
 """
-MEHDI GOLD AI PRO V5
-LSE PRIMARY + TWELVE DATA BACKUP + GOLD API LAST FALLBACK
+MEHDI GOLD AI PRO V6 - QUALITY GOLD ENGINE
 
-XAU/USD ONLY
-M5 ENTRY
-M15 CONFIRMATION
+XAU/USD only
+M5 entry + M15 confirmation
 
-MAIN INTERFACE:
-    get_data("XAU/USD", "5min")
-    get_data("XAU/USD", "15min")
+FEATURES
+--------
+- 24/24 trading
+- Maximum 10 new trades per Casablanca calendar day
+- Duplicate-signal protection
+- M5/M15 trend alignment
+- Liquidity sweep + displacement
+- VWAP
+- MACD + RSI momentum
+- ADX + ATR volatility filter
+- TP1 / TP2 / TP3
+- TP1 -> BreakEven
+- TP2 -> Close70
+- TP3 -> Close100
+- Time exit
+- M15 trend-reversal exit
+- Win-rate statistics
+- Daily statistics
+- Existing main.py / Telegram interface preserved
+
+IMPORTANT
+---------
+The 70% win-rate figure is a TARGET for backtesting,
+not a guaranteed live result.
 """
 
-import os
-import json
-import time
-from datetime import datetime, timedelta, timezone
-
+import math
 import pandas as pd
-import requests
 
+from datetime import datetime, timezone
+from zoneinfo import ZoneInfo
 
-# ============================================================
-# CONFIG
-# ============================================================
+from indicators import ema, rsi, macd, atr, adx
+
+from config import (
+    EMA_FAST,
+    EMA_MEDIUM,
+    EMA_SLOW,
+    RSI_PERIOD,
+    ATR_PERIOD,
+    ADX_MIN,
+    SL_POINTS,
+    TP1_POINTS,
+    TP2_POINTS,
+    TP3_POINTS,
+    SYMBOL_CONFIG,
+    MAX_TRADE_MINUTES,
+    CLOSE_ON_TREND_REVERSAL,
+)
+
 
 SYMBOL = "XAU/USD"
 
-LSE_API_KEY = os.getenv("LSE_API_KEY", "").strip()
-TWELVE_API_KEY = os.getenv("API_KEY", "").strip()
+# ============================================================
+# V6 SETTINGS
+# ============================================================
 
-CACHE_FILE = "market_cache.json"
+MAX_TRADES_PER_DAY = 10
 
-MIN_CANDLES = 220
-MAX_CANDLES = 500
+# Minimum score for a signal.
+# We use two levels so the engine can operate 24/24.
+DAY_SCORE_MIN = 80
+NIGHT_SCORE_MIN = 85
 
-REQUEST_TIMEOUT = 15
+# Minimum time between new signals.
+# This prevents several entries from the same market impulse.
+MIN_SIGNAL_GAP_MINUTES = 15
 
-# Do not hammer APIs
-LSE_COOLDOWN = 20
-TWELVE_COOLDOWN = 60
-GOLD_COOLDOWN = 20
+# Prevent same-direction repeated signals.
+DUPLICATE_PRICE_DISTANCE = 0.35
 
-_last_call = {
-    "lse_5min": 0.0,
-    "lse_15min": 0.0,
-    "twelve_5min": 0.0,
-    "twelve_15min": 0.0,
-    "gold": 0.0,
+# How many historical signals must be remembered.
+SIGNAL_MEMORY_SIZE = 100
+
+# Statistics target only - NOT a guaranteed result.
+TARGET_WIN_RATE = 70.0
+
+CASABLANCA_TZ = ZoneInfo("Africa/Casablanca")
+
+
+# ============================================================
+# INTERNAL STATE
+# ============================================================
+
+_STATE = {
+    "day": None,
+    "trades_today": 0,
+    "wins": 0,
+    "losses": 0,
+    "time_exits": 0,
+    "reversals": 0,
+    "tp1_hits": 0,
+    "tp2_hits": 0,
+    "tp3_hits": 0,
+    "total_closed": 0,
+    "gross_profit": 0.0,
+    "gross_loss": 0.0,
+    "last_signal_time": None,
+    "last_signal_direction": None,
+    "last_signal_price": None,
+    "signal_memory": [],
 }
+
+
+# ============================================================
+# SYMBOL CONFIG
+# ============================================================
+
+def get_symbol_config(symbol):
+    cfg = SYMBOL_CONFIG.get(symbol, {})
+
+    return (
+        cfg.get("sl_points", SL_POINTS),
+        cfg.get("tp1_points", TP1_POINTS),
+        cfg.get("tp2_points", TP2_POINTS),
+        cfg.get("tp3_points", TP3_POINTS),
+    )
 
 
 # ============================================================
 # TIME
 # ============================================================
 
-def utc_now():
-    return datetime.now(timezone.utc)
+def _now_casablanca():
+    return datetime.now(timezone.utc).astimezone(CASABLANCA_TZ)
 
 
-# ============================================================
-# CACHE
-# ============================================================
+def _casablanca_hour():
+    now = _now_casablanca()
+    return now.hour + (now.minute / 60.0)
 
-def load_cache():
 
-    if not os.path.exists(CACHE_FILE):
+def _today_key():
+    return _now_casablanca().date().isoformat()
 
-        return {
-            "5min": [],
-            "15min": [],
-        }
 
-    try:
+def _reset_daily_state_if_needed():
+    today = _today_key()
 
-        with open(
-            CACHE_FILE,
-            "r",
-            encoding="utf-8",
-        ) as f:
+    if _STATE["day"] != today:
+        _STATE["day"] = today
+        _STATE["trades_today"] = 0
 
-            data = json.load(f)
-
-        return {
-            "5min": data.get("5min", []),
-            "15min": data.get("15min", []),
-        }
-
-    except Exception as e:
-
+        # Keep lifetime statistics.
+        # Only daily trade counter resets.
         print(
-            f"⚠️ Cache read error: {e}"
-        )
-
-        return {
-            "5min": [],
-            "15min": [],
-        }
-
-
-def save_cache(cache):
-
-    try:
-
-        temp = CACHE_FILE + ".tmp"
-
-        with open(
-            temp,
-            "w",
-            encoding="utf-8",
-        ) as f:
-
-            json.dump(
-                cache,
-                f,
-                ensure_ascii=False,
-            )
-
-        os.replace(
-            temp,
-            CACHE_FILE,
-        )
-
-    except Exception as e:
-
-        print(
-            f"⚠️ Cache save error: {e}"
+            f"🔄 V6 daily counter reset | "
+            f"Casablanca={today}"
         )
 
 
 # ============================================================
-# NORMALIZE DATA
+# 24/24 TRADING
 # ============================================================
 
-def normalize(df):
+def trading_session_open():
+    """
+    V6 trades 24/24.
 
-    if df is None:
-        return None
+    Kept as a function so main.py does not need modification.
+    """
+    return True
 
-    if df.empty:
-        return None
 
-    df = df.copy()
+def session_threshold():
+    """
+    Day:
+        06:00 -> 19:59 : score >= 80
 
-    # -----------------------------
-    # Find time column
-    # -----------------------------
+    Night:
+        20:00 -> 05:59 : score >= 85
 
-    if "time" not in df.columns:
+    There is NO trading-time shutdown.
+    """
 
-        for candidate in [
-            "datetime",
-            "date",
-            "timestamp",
-            "t",
-        ]:
+    hour = _casablanca_hour()
 
-            if candidate in df.columns:
+    if 6.0 <= hour < 20.0:
+        return DAY_SCORE_MIN
 
-                df["time"] = df[candidate]
+    return NIGHT_SCORE_MIN
 
-                break
 
-    if "time" not in df.columns:
+# ============================================================
+# DAILY LIMIT
+# ============================================================
 
-        return None
+def daily_limit_reached():
+    _reset_daily_state_if_needed()
 
-    # -----------------------------
-    # Standard OHLC names
-    # -----------------------------
+    return _STATE["trades_today"] >= MAX_TRADES_PER_DAY
 
-    rename_map = {
-        "o": "open",
-        "h": "high",
-        "l": "low",
-        "c": "close",
-        "v": "volume",
-    }
 
-    for old, new in rename_map.items():
+def trades_remaining_today():
+    _reset_daily_state_if_needed()
 
-        if (
-            old in df.columns
-            and new not in df.columns
-        ):
-
-            df[new] = df[old]
-
-    required = [
-        "open",
-        "high",
-        "low",
-        "close",
-    ]
-
-    for column in required:
-
-        if column not in df.columns:
-
-            return None
-
-    if "volume" not in df.columns:
-
-        df["volume"] = 0
-
-    # -----------------------------
-    # Convert
-    # -----------------------------
-
-    df["time"] = pd.to_datetime(
-        df["time"],
-        utc=True,
-        errors="coerce",
+    return max(
+        0,
+        MAX_TRADES_PER_DAY - _STATE["trades_today"]
     )
 
-    for column in [
-        "open",
-        "high",
-        "low",
-        "close",
-        "volume",
-    ]:
 
-        df[column] = pd.to_numeric(
-            df[column],
-            errors="coerce",
+# ============================================================
+# INDICATORS
+# ============================================================
+
+def calculate_indicators(df):
+
+    x = df.copy()
+
+    # Ensure numeric OHLC
+    for col in ("open", "high", "low", "close"):
+        x[col] = pd.to_numeric(
+            x[col],
+            errors="coerce"
         )
 
-    df = df.dropna(
-        subset=[
-            "time",
-            "open",
-            "high",
-            "low",
-            "close",
-        ]
+    x["EMA20"] = ema(
+        x["close"],
+        EMA_FAST
     )
 
-    if df.empty:
-
-        return None
-
-    df = (
-        df
-        .sort_values("time")
-        .drop_duplicates(
-            subset=["time"]
-        )
-        .reset_index(drop=True)
+    x["EMA50"] = ema(
+        x["close"],
+        EMA_MEDIUM
     )
 
-    return df[
-        [
-            "time",
-            "open",
-            "high",
-            "low",
-            "close",
-            "volume",
-        ]
-    ]
-
-
-# ============================================================
-# SAVE DATAFRAME TO CACHE
-# ============================================================
-
-def save_dataframe(
-    cache,
-    timeframe,
-    df,
-):
-
-    if df is None:
-        return
-
-    if df.empty:
-        return
-
-    df = df.tail(
-        MAX_CANDLES
-    ).copy()
-
-    records = []
-
-    for _, row in df.iterrows():
-
-        records.append(
-            {
-                "time": row["time"].isoformat(),
-
-                "open": float(
-                    row["open"]
-                ),
-
-                "high": float(
-                    row["high"]
-                ),
-
-                "low": float(
-                    row["low"]
-                ),
-
-                "close": float(
-                    row["close"]
-                ),
-
-                "volume": float(
-                    row["volume"]
-                ),
-            }
-        )
-
-    cache[timeframe] = records
-
-
-# ============================================================
-# LOAD DATAFRAME FROM CACHE
-# ============================================================
-
-def cached_dataframe(
-    cache,
-    timeframe,
-):
-
-    rows = cache.get(
-        timeframe,
-        [],
+    x["EMA200"] = ema(
+        x["close"],
+        EMA_SLOW
     )
 
-    if not rows:
-        return None
+    x["RSI"] = rsi(
+        x["close"],
+        RSI_PERIOD
+    )
 
-    try:
+    (
+        x["MACD"],
+        x["MACD_SIGNAL"],
+        x["MACD_HIST"]
+    ) = macd(x["close"])
 
-        return normalize(
-            pd.DataFrame(rows)
+    x["ATR"] = atr(
+        x,
+        ATR_PERIOD
+    )
+
+    x["ADX"] = adx(x)
+
+    # --------------------------------------------------------
+    # VWAP
+    # --------------------------------------------------------
+
+    if "volume" not in x.columns:
+
+        vol = pd.Series(
+            1.0,
+            index=x.index
         )
-
-    except Exception:
-
-        return None
-
-
-# ============================================================
-# LSE PRIMARY API
-# ============================================================
-
-def fetch_lse(interval):
-
-    if not LSE_API_KEY:
-
-        print(
-            "⚠️ LSE_API_KEY missing"
-        )
-
-        return None
-
-    if interval == "5min":
-        lse_tf = "5m"
-
-    elif interval == "15min":
-        lse_tf = "15m"
 
     else:
 
-        return None
+        vol = pd.to_numeric(
+            x["volume"],
+            errors="coerce"
+        ).fillna(0.0)
 
-    key_name = (
-        f"lse_{interval}"
+        if float(vol.sum()) <= 0:
+            vol = pd.Series(
+                1.0,
+                index=x.index
+            )
+
+    typical = (
+        x["high"]
+        + x["low"]
+        + x["close"]
+    ) / 3.0
+
+    idx = pd.to_datetime(
+        x.index,
+        errors="coerce"
     )
 
-    if (
-        time.time()
-        - _last_call[key_name]
-        < LSE_COOLDOWN
+    if isinstance(idx, pd.DatetimeIndex):
+
+        if idx.tz is not None:
+            day = idx.tz_convert(
+                CASABLANCA_TZ
+            ).normalize()
+        else:
+            day = idx.normalize()
+
+    else:
+        day = pd.Series(
+            [None] * len(x),
+            index=x.index
+        )
+
+    pv = typical * vol
+
+    x["VWAP"] = (
+        pv.groupby(day).cumsum()
+        /
+        vol.groupby(day).cumsum()
+    )
+
+    # --------------------------------------------------------
+    # Liquidity levels
+    # --------------------------------------------------------
+
+    x["swing_high"] = (
+        x["high"]
+        .shift(1)
+        .rolling(10)
+        .max()
+    )
+
+    x["swing_low"] = (
+        x["low"]
+        .shift(1)
+        .rolling(10)
+        .min()
+    )
+
+    return x
+
+
+# ============================================================
+# MARKET FILTER
+# ============================================================
+
+def market_ok(atr_value, adx_value):
+
+    return (
+        pd.notna(atr_value)
+        and pd.notna(adx_value)
+        and float(atr_value) > 0
+        and float(adx_value) >= ADX_MIN
+    )
+
+
+# ============================================================
+# TREND ALIGNMENT
+# ============================================================
+
+def _trend_alignment(df5, df15, direction):
+
+    c5 = df5.iloc[-1]
+    c15 = df15.iloc[-1]
+
+    if direction == "BUY":
+
+        return (
+            c5["EMA20"] > c5["EMA50"]
+            > c5["EMA200"]
+
+            and
+
+            c15["EMA20"] > c15["EMA50"]
+
+            and
+
+            c15["close"] > c15["EMA200"]
+        )
+
+    return (
+        c5["EMA20"] < c5["EMA50"]
+        < c5["EMA200"]
+
+        and
+
+        c15["EMA20"] < c15["EMA50"]
+
+        and
+
+        c15["close"] < c15["EMA200"]
+    )
+
+
+# ============================================================
+# LIQUIDITY SWEEP + DISPLACEMENT
+# ============================================================
+
+def _structure_setup(df5, direction):
+
+    if len(df5) < 15:
+        return False
+
+    c = df5.iloc[-1]
+    prev = df5.iloc[-2]
+
+    recent = df5.iloc[-11:-1]
+
+    prior_low = float(
+        recent["low"].min()
+    )
+
+    prior_high = float(
+        recent["high"].max()
+    )
+
+    # BUY
+    if direction == "BUY":
+
+        sweep = (
+            float(prev["low"])
+            < prior_low
+        )
+
+        displacement = (
+            float(c["close"])
+            > float(prev["high"])
+
+            and
+
+            float(c["close"])
+            > float(c["open"])
+        )
+
+        return sweep and displacement
+
+    # SELL
+    sweep = (
+        float(prev["high"])
+        > prior_high
+    )
+
+    displacement = (
+        float(c["close"])
+        < float(prev["low"])
+
+        and
+
+        float(c["close"])
+        < float(c["open"])
+    )
+
+    return sweep and displacement
+
+
+# ============================================================
+# MOMENTUM
+# ============================================================
+
+def _momentum_ok(c, direction):
+
+    if direction == "BUY":
+
+        return (
+            c["MACD"] > c["MACD_SIGNAL"]
+            and
+            c["RSI"] >= 50
+        )
+
+    return (
+        c["MACD"] < c["MACD_SIGNAL"]
+        and
+        c["RSI"] <= 50
+    )
+
+
+# ============================================================
+# SCORE
+# ============================================================
+
+def _score_setup(df5, df15, direction):
+
+    c = df5.iloc[-1]
+
+    score = 0
+    reasons = []
+
+    # --------------------------------------------------------
+    # HTF trend
+    # --------------------------------------------------------
+
+    if _trend_alignment(
+        df5,
+        df15,
+        direction
     ):
 
-        return None
+        score += 25
+        reasons.append("HTF")
 
-    _last_call[key_name] = time.time()
+    # --------------------------------------------------------
+    # Liquidity sweep
+    # --------------------------------------------------------
 
-    # Need enough history for:
-    # EMA200 + strategy calculations.
-    #
-    # 5m  -> 3 days gives plenty
-    # 15m -> 4 days gives plenty
+    if _structure_setup(
+        df5,
+        direction
+    ):
 
-    days = 4
+        score += 25
+        reasons.append("SWEEP")
 
-    start = (
-        utc_now()
-        - timedelta(days=days)
-    )
+    # --------------------------------------------------------
+    # VWAP
+    # --------------------------------------------------------
 
-    start_string = start.strftime(
-        "%Y-%m-%d"
-    )
+    vwap = c.get("VWAP")
 
-    try:
+    if pd.notna(vwap):
 
-        # Official LSE Python client.
-        #
-        # Package:
-        #     lse-data
-        #
-        # Import:
-        #     from lse import LSE
-
-        from lse import LSE
-
-    except ImportError:
-
-        print(
-            "❌ Missing LSE package."
-        )
-
-        print(
-            "👉 Add this to requirements.txt:"
-        )
-
-        print(
-            "lse-data"
-        )
-
-        return None
-
-    try:
-
-        client = LSE(
-            api_key=LSE_API_KEY
-        )
-
-        df = client.candles(
-            SYMBOL,
-            lse_tf,
-            start=start_string,
-        )
-
-        if df is None:
-
-            return None
-
-        # LSE normally returns pandas
-        # DataFrame, but handle lists too.
-
-        if not isinstance(
-            df,
-            pd.DataFrame,
+        if (
+            direction == "BUY"
+            and c["close"] > vwap
         ):
 
-            df = pd.DataFrame(df)
+            score += 15
+            reasons.append("VWAP")
 
-        df = normalize(df)
+        elif (
+            direction == "SELL"
+            and c["close"] < vwap
+        ):
 
-        if df is None:
+            score += 15
+            reasons.append("VWAP")
 
-            print(
-                f"⚠️ LSE returned no "
-                f"usable {interval} data"
-            )
+    # --------------------------------------------------------
+    # MACD + RSI
+    # --------------------------------------------------------
 
-            return None
+    if _momentum_ok(
+        c,
+        direction
+    ):
 
-        if len(df) < MIN_CANDLES:
+        score += 15
+        reasons.append("MOM")
 
-            print(
-                f"⚠️ LSE {interval} "
-                f"only {len(df)}/"
-                f"{MIN_CANDLES} candles"
-            )
+    # --------------------------------------------------------
+    # ADX
+    # --------------------------------------------------------
 
-            return df
+    if (
+        pd.notna(c["ADX"])
+        and
+        float(c["ADX"])
+        >= max(ADX_MIN, 25)
+    ):
 
-        print(
-            f"✅ LSE XAU/USD | "
-            f"{interval} | "
-            f"{len(df)} candles | "
-            f"Last: "
-            f"{df['time'].iloc[-1]} | "
-            f"Close: "
-            f"{df['close'].iloc[-1]}"
-        )
+        score += 10
+        reasons.append("ADX")
 
-        return df.tail(
-            MAX_CANDLES
-        ).reset_index(
-            drop=True
-        )
+    # --------------------------------------------------------
+    # Candle displacement
+    # --------------------------------------------------------
 
-    except Exception as e:
+    body = abs(
+        float(c["close"])
+        -
+        float(c["open"])
+    )
 
-        print(
-            f"⚠️ LSE {interval} error: "
-            f"{e}"
-        )
-
-        return None
-
-
-# ============================================================
-# TWELVE DATA BACKUP
-# ============================================================
-
-def fetch_twelve(interval):
-
-    if not TWELVE_API_KEY:
-
-        return None
-
-    key_name = (
-        f"twelve_{interval}"
+    atr_v = (
+        float(c["ATR"])
+        if pd.notna(c["ATR"])
+        else 0.0
     )
 
     if (
-        time.time()
-        - _last_call[key_name]
-        < TWELVE_COOLDOWN
+        atr_v > 0
+        and
+        body >= 0.30 * atr_v
     ):
 
-        return None
+        score += 10
+        reasons.append("BODY")
 
-    _last_call[key_name] = time.time()
+    return min(score, 100), reasons
 
-    url = (
-        "https://api.twelvedata.com/"
-        "time_series"
+
+# ============================================================
+# DIAGNOSTICS
+# ============================================================
+
+def _diagnostic_line(
+    direction,
+    score,
+    reasons,
+    df5
+):
+
+    c = df5.iloc[-1]
+
+    tags = (
+        ",".join(reasons)
+        if reasons
+        else "NONE"
     )
 
-    params = {
-        "symbol": SYMBOL,
-        "interval": interval,
-        "outputsize": 350,
-        "apikey": TWELVE_API_KEY,
-        "format": "JSON",
-    }
-
-    try:
-
-        response = requests.get(
-            url,
-            params=params,
-            timeout=REQUEST_TIMEOUT,
-        )
-
-    except requests.RequestException as e:
-
-        print(
-            f"⚠️ Twelve Data connection "
-            f"error: {e}"
-        )
-
-        return None
-
-    if response.status_code != 200:
-
-        print(
-            f"⚠️ Twelve Data HTTP "
-            f"{response.status_code}"
-        )
-
-        return None
-
-    try:
-
-        payload = response.json()
-
-    except Exception:
-
-        return None
-
-    if payload.get("code"):
-
-        code = payload.get(
-            "code"
-        )
-
-        if code == 429:
-
-            print(
-                "⏳ Twelve Data 429 "
-                "ignored — LSE is primary."
-            )
-
-        else:
-
-            print(
-                f"⚠️ Twelve Data error "
-                f"{code}"
-            )
-
-        return None
-
-    values = payload.get(
-        "values"
+    momentum = _momentum_ok(
+        c,
+        direction
     )
 
-    if not values:
+    rsi_value = (
+        float(c["RSI"])
+        if pd.notna(c["RSI"])
+        else 0.0
+    )
 
-        return None
+    adx_value = (
+        float(c["ADX"])
+        if pd.notna(c["ADX"])
+        else 0.0
+    )
 
-    rows = []
+    return (
+        f"{direction}={score}"
+        f" [{tags}]"
+        f" MOM={'Y' if momentum else 'N'}"
+        f" RSI={rsi_value:.1f}"
+        f" ADX={adx_value:.1f}"
+    )
 
-    for item in values:
+
+# ============================================================
+# DUPLICATE PROTECTION
+# ============================================================
+
+def _same_signal_recent(
+    direction,
+    price
+):
+
+    now = _now_casablanca()
+
+    # --------------------------------------------------------
+    # Current signal memory
+    # --------------------------------------------------------
+
+    for item in _STATE["signal_memory"]:
 
         try:
 
-            rows.append(
-                {
-                    "time": item[
-                        "datetime"
-                    ],
+            if item["direction"] != direction:
+                continue
 
-                    "open": float(
-                        item["open"]
-                    ),
-
-                    "high": float(
-                        item["high"]
-                    ),
-
-                    "low": float(
-                        item["low"]
-                    ),
-
-                    "close": float(
-                        item["close"]
-                    ),
-
-                    "volume": float(
-                        item.get(
-                            "volume",
-                            0,
-                        )
-                        or 0
-                    ),
-                }
+            old_price = float(
+                item["price"]
             )
 
-        except Exception:
+            old_time = item["time"]
 
+            age = (
+                now - old_time
+            ).total_seconds() / 60.0
+
+            if (
+                age <= MIN_SIGNAL_GAP_MINUTES
+                and
+                abs(price - old_price)
+                <= DUPLICATE_PRICE_DISTANCE
+            ):
+
+                return True
+
+        except Exception:
             continue
 
-    if not rows:
+    # --------------------------------------------------------
+    # Last signal protection
+    # --------------------------------------------------------
 
-        return None
-
-    df = normalize(
-        pd.DataFrame(rows)
+    last_time = (
+        _STATE["last_signal_time"]
     )
 
-    if df is not None:
+    if last_time is not None:
 
-        print(
-            f"🔁 Twelve Data backup | "
-            f"{interval} | "
-            f"{len(df)} candles"
-        )
+        age = (
+            now - last_time
+        ).total_seconds() / 60.0
 
-    return df
+        if age < MIN_SIGNAL_GAP_MINUTES:
 
+            if (
+                _STATE["last_signal_direction"]
+                == direction
+            ):
 
-# ============================================================
-# GOLD API LIVE PRICE
-# ============================================================
+                old_price = float(
+                    _STATE["last_signal_price"]
+                )
 
-def fetch_gold_price():
+                if (
+                    abs(price - old_price)
+                    <= DUPLICATE_PRICE_DISTANCE
+                ):
 
-    if (
-        time.time()
-        - _last_call["gold"]
-        < GOLD_COOLDOWN
-    ):
+                    return True
 
-        return None
-
-    _last_call["gold"] = time.time()
-
-    url = (
-        "https://api.gold-api.com/"
-        "price/XAU"
-    )
-
-    try:
-
-        response = requests.get(
-            url,
-            timeout=REQUEST_TIMEOUT,
-        )
-
-    except requests.RequestException:
-
-        return None
-
-    if response.status_code != 200:
-
-        return None
-
-    try:
-
-        data = response.json()
-
-        return float(
-            data["price"]
-        )
-
-    except Exception:
-
-        return None
+    return False
 
 
-# ============================================================
-# GET DATA
-# ============================================================
-
-def get_data(
-    symbol,
-    timeframe="5min",
+def _remember_signal(
+    direction,
+    price
 ):
 
-    if symbol != SYMBOL:
+    now = _now_casablanca()
+
+    _STATE["last_signal_time"] = now
+    _STATE["last_signal_direction"] = direction
+    _STATE["last_signal_price"] = price
+
+    _STATE["signal_memory"].append(
+        {
+            "time": now,
+            "direction": direction,
+            "price": price,
+        }
+    )
+
+    if (
+        len(_STATE["signal_memory"])
+        > SIGNAL_MEMORY_SIZE
+    ):
+
+        _STATE["signal_memory"] = (
+            _STATE["signal_memory"][
+                -SIGNAL_MEMORY_SIZE:
+            ]
+        )
+
+
+# ============================================================
+# REGISTER NEW TRADE
+# ============================================================
+
+def register_new_trade():
+    """
+    Call this after main.py successfully sends/opens a signal.
+
+    analyze() itself does NOT increment the daily counter,
+    because repeated scans of the same candle must not consume
+    the 10-trade allowance.
+    """
+
+    _reset_daily_state_if_needed()
+
+    if daily_limit_reached():
+        return False
+
+    _STATE["trades_today"] += 1
+
+    return True
+
+
+# ============================================================
+# MAIN ANALYSIS
+# ============================================================
+
+def analyze(
+    df5,
+    df15,
+    symbol="XAU/USD"
+):
+
+    if (
+        symbol != SYMBOL
+        or df5 is None
+        or df15 is None
+    ):
+
+        return None
+
+    if (
+        len(df5) < 220
+        or len(df15) < 220
+    ):
+
+        return None
+
+    _reset_daily_state_if_needed()
+
+    # --------------------------------------------------------
+    # 10 trades/day
+    # --------------------------------------------------------
+
+    if daily_limit_reached():
 
         print(
-            f"🚫 Unsupported symbol: "
-            f"{symbol}"
+            "🛑 V6 | DAILY LIMIT | "
+            f"{MAX_TRADES_PER_DAY} trades"
         )
 
         return None
 
-    if timeframe not in (
-        "5min",
-        "15min",
+    d5 = calculate_indicators(df5)
+    d15 = calculate_indicators(df15)
+
+    c = d5.iloc[-1]
+
+    if not market_ok(
+        c["ATR"],
+        c["ADX"]
     ):
 
+        return None
+
+    threshold = session_threshold()
+
+    candidates = []
+    diagnostics = []
+
+    # --------------------------------------------------------
+    # Evaluate BUY + SELL
+    # --------------------------------------------------------
+
+    for direction in (
+        "BUY",
+        "SELL"
+    ):
+
+        score, reasons = _score_setup(
+            d5,
+            d15,
+            direction
+        )
+
+        diagnostics.append(
+            _diagnostic_line(
+                direction,
+                score,
+                reasons,
+                d5
+            )
+        )
+
+        momentum = _momentum_ok(
+            c,
+            direction
+        )
+
+        if (
+            momentum
+            and
+            score >= threshold
+        ):
+
+            candidates.append(
+                (
+                    score,
+                    direction,
+                    reasons
+                )
+            )
+
+    # --------------------------------------------------------
+    # No signal
+    # --------------------------------------------------------
+
+    if not candidates:
+
         print(
-            f"🚫 Unsupported timeframe: "
-            f"{timeframe}"
+            "🔎 XAU/USD | No Signal | "
+            +
+            " | ".join(diagnostics)
+            +
+            f" | Threshold={threshold}"
         )
 
         return None
 
-    cache = load_cache()
+    # --------------------------------------------------------
+    # Best signal
+    # --------------------------------------------------------
 
-    # ========================================================
-    # 1 — LSE PRIMARY
-    # ========================================================
-
-    df = fetch_lse(
-        timeframe
+    confidence, direction, reasons = max(
+        candidates,
+        key=lambda z: z[0]
     )
 
-    if (
-        df is not None
-        and len(df) >= MIN_CANDLES
-    ):
-
-        save_dataframe(
-            cache,
-            timeframe,
-            df,
-        )
-
-        save_cache(
-            cache
-        )
-
-        return df
-
-    # ========================================================
-    # 2 — TWELVE DATA BACKUP
-    # ========================================================
-
-    df = fetch_twelve(
-        timeframe
+    price = float(
+        c["close"]
     )
 
-    if (
-        df is not None
-        and len(df) >= MIN_CANDLES
-    ):
+    # --------------------------------------------------------
+    # Duplicate protection
+    # --------------------------------------------------------
 
-        save_dataframe(
-            cache,
-            timeframe,
-            df,
-        )
-
-        save_cache(
-            cache
-        )
-
-        return df.tail(
-            MAX_CANDLES
-        ).reset_index(
-            drop=True
-        )
-
-    # ========================================================
-    # 3 — CACHE
-    # ========================================================
-
-    cached = cached_dataframe(
-        cache,
-        timeframe,
-    )
-
-    if (
-        cached is not None
-        and len(cached) >= MIN_CANDLES
+    if _same_signal_recent(
+        direction,
+        price
     ):
 
         print(
-            f"♻️ Local cache | "
-            f"{timeframe} | "
-            f"{len(cached)} candles"
+            f"♻️ V6 | Duplicate blocked | "
+            f"{direction} | {price}"
         )
 
-        return cached.tail(
-            MAX_CANDLES
-        ).reset_index(
-            drop=True
-        )
+        return None
 
-    # ========================================================
-    # 4 — GOLD LIVE PRICE
-    # ========================================================
-    #
-    # IMPORTANT:
-    # We do NOT manufacture 220
-    # historical candles.
-    #
-    # Gold API is live-price backup only.
-    #
+    # --------------------------------------------------------
+    # Price levels
+    # --------------------------------------------------------
 
-    price = fetch_gold_price()
+    sl, tp1, tp2, tp3 = (
+        get_symbol_config(symbol)
+    )
 
-    if price is not None:
+    decimals = (
+        2
+        if price > 100
+        else 5
+    )
 
-        print(
-            f"⚠️ Gold live fallback | "
-            f"{timeframe} | "
-            f"Price: {price}"
-        )
+    # --------------------------------------------------------
+    # BUY
+    # --------------------------------------------------------
 
-    count = (
-        0
-        if cached is None
-        else len(cached)
+    if direction == "BUY":
+
+        signal = {
+            "signal": "BUY",
+            "price": round(
+                price,
+                decimals
+            ),
+            "entry_price": round(
+                price,
+                decimals
+            ),
+            "sl": round(
+                price - sl,
+                decimals
+            ),
+            "tp1": round(
+                price + tp1,
+                decimals
+            ),
+            "tp2": round(
+                price + tp2,
+                decimals
+            ),
+            "tp3": round(
+                price + tp3,
+                decimals
+            ),
+            "confidence": f"{confidence}%",
+            "score": confidence,
+            "duration": "5-30 Minutes",
+            "reasons": reasons,
+            "exit_plan": {
+                "tp1": "BreakEven",
+                "tp2": "Close70",
+                "tp3": "Close100",
+            },
+        }
+
+    # --------------------------------------------------------
+    # SELL
+    # --------------------------------------------------------
+
+    else:
+
+        signal = {
+            "signal": "SELL",
+            "price": round(
+                price,
+                decimals
+            ),
+            "entry_price": round(
+                price,
+                decimals
+            ),
+            "sl": round(
+                price + sl,
+                decimals
+            ),
+            "tp1": round(
+                price - tp1,
+                decimals
+            ),
+            "tp2": round(
+                price - tp2,
+                decimals
+            ),
+            "tp3": round(
+                price - tp3,
+                decimals
+            ),
+            "confidence": f"{confidence}%",
+            "score": confidence,
+            "duration": "5-30 Minutes",
+            "reasons": reasons,
+            "exit_plan": {
+                "tp1": "BreakEven",
+                "tp2": "Close70",
+                "tp3": "Close100",
+            },
+        }
+
+    # --------------------------------------------------------
+    # Remember signal
+    # --------------------------------------------------------
+
+    _remember_signal(
+        direction,
+        price
     )
 
     print(
-        f"⏳ XAU/USD {timeframe}: "
-        f"{count}/{MIN_CANDLES} "
-        f"historical candles"
+        f"🚨 V6 SIGNAL | "
+        f"{direction} | "
+        f"Score={confidence} | "
+        f"Price={price} | "
+        f"Reasons={','.join(reasons)} | "
+        f"Remaining="
+        f"{trades_remaining_today()}"
     )
+
+    return signal
+
+
+# ============================================================
+# EXIT ENGINE
+# ============================================================
+
+def check_exit(
+    df5,
+    df15,
+    trade
+):
+
+    if (
+        trade is None
+        or df5 is None
+    ):
+
+        return None
+
+    price = float(
+        df5["close"].iloc[-1]
+    )
+
+    high = float(
+        df5["high"].iloc[-1]
+    )
+
+    low = float(
+        df5["low"].iloc[-1]
+    )
+
+    direction = trade["signal"]
+
+    entry = float(
+        trade["entry_price"]
+    )
+
+    # --------------------------------------------------------
+    # Elapsed time
+    # --------------------------------------------------------
+
+    try:
+
+        entry_time = trade.get(
+            "entry_time"
+        )
+
+        if isinstance(
+            entry_time,
+            str
+        ):
+
+            entry_time = datetime.fromisoformat(
+                entry_time.replace(
+                    "Z",
+                    "+00:00"
+                )
+            )
+
+        if entry_time is not None:
+
+            if entry_time.tzinfo:
+
+                now = datetime.now(
+                    entry_time.tzinfo
+                )
+
+            else:
+
+                now = datetime.now()
+
+            elapsed = (
+                now - entry_time
+            ).total_seconds() / 60.0
+
+        else:
+
+            elapsed = 0
+
+    except Exception:
+
+        elapsed = 0
+
+    # --------------------------------------------------------
+    # SL
+    # --------------------------------------------------------
+
+    if direction == "BUY":
+
+        if low <= float(trade["sl"]):
+
+            return _close(
+                trade,
+                price,
+                "SL_HIT",
+                "وقف الخسارة",
+                elapsed,
+                "LOSS"
+            )
+
+    else:
+
+        if high >= float(trade["sl"]):
+
+            return _close(
+                trade,
+                price,
+                "SL_HIT",
+                "وقف الخسارة",
+                elapsed,
+                "LOSS"
+            )
+
+    # --------------------------------------------------------
+    # TP3
+    # --------------------------------------------------------
+
+    if not trade.get(
+        "tp3_hit"
+    ):
+
+        if direction == "BUY":
+
+            if high >= float(
+                trade["tp3"]
+            ):
+
+                return _close(
+                    trade,
+                    price,
+                    "TP3_HIT",
+                    "TP3 تحقق",
+                    elapsed,
+                    "WIN",
+                    "TP3"
+                )
+
+        else:
+
+            if low <= float(
+                trade["tp3"]
+            ):
+
+                return _close(
+                    trade,
+                    price,
+                    "TP3_HIT",
+                    "TP3 تحقق",
+                    elapsed,
+                    "WIN",
+                    "TP3"
+                )
+
+    # --------------------------------------------------------
+    # TIME EXIT
+    # --------------------------------------------------------
+
+    if elapsed >= MAX_TRADE_MINUTES:
+
+        result = (
+            "WIN"
+            if (
+                (
+                    direction == "BUY"
+                    and price > entry
+                )
+                or
+                (
+                    direction == "SELL"
+                    and price < entry
+                )
+            )
+            else
+            "LOSS"
+        )
+
+        return _close(
+            trade,
+            price,
+            "TIME_EXIT",
+            (
+                f"الحد الزمني "
+                f"{MAX_TRADE_MINUTES} دقيقة"
+            ),
+            elapsed,
+            result
+        )
+
+    # --------------------------------------------------------
+    # TREND REVERSAL
+    # --------------------------------------------------------
+
+    if (
+        CLOSE_ON_TREND_REVERSAL
+        and
+        df15 is not None
+    ):
+
+        d15 = calculate_indicators(
+            df15
+        )
+
+        c15 = d15.iloc[-1]
+
+        if (
+            direction == "BUY"
+            and
+            c15["EMA20"]
+            <
+            c15["EMA50"]
+        ):
+
+            return _close(
+                trade,
+                price,
+                "REVERSAL",
+                "انعكاس M15",
+                elapsed,
+                "REVERSAL"
+            )
+
+        if (
+            direction == "SELL"
+            and
+            c15["EMA20"]
+            >
+            c15["EMA50"]
+        ):
+
+            return _close(
+                trade,
+                price,
+                "REVERSAL",
+                "انعكاس M15",
+                elapsed,
+                "REVERSAL"
+            )
 
     return None
 
 
 # ============================================================
-# SHORTCUTS
+# CLOSE
 # ============================================================
 
-def get_xau_m5():
+def _close(
+    trade,
+    price,
+    exit_type,
+    reason,
+    elapsed,
+    result,
+    tp_level=None
+):
 
-    return get_data(
-        "XAU/USD",
-        "5min",
+    entry = float(
+        trade["entry_price"]
     )
 
+    direction = trade["signal"]
 
-def get_xau_m15():
+    pnl = (
+        price - entry
+        if direction == "BUY"
+        else
+        entry - price
+    )
 
-    return get_data(
-        "XAU/USD",
-        "15min",
+    data = {
+        "exit_type": exit_type,
+        "exit_price": round(
+            price,
+            5
+        ),
+        "entry_price": entry,
+        "signal": direction,
+        "pnl_points": round(
+            pnl,
+            5
+        ),
+        "reason": reason,
+        "elapsed_minutes": round(
+            elapsed,
+            1
+        ),
+        "result": result,
+        "tp_level": tp_level,
+    }
+
+    # Update statistics
+    register_closed_trade(
+        data
+    )
+
+    return data
+
+
+# ============================================================
+# STATISTICS
+# ============================================================
+
+def register_closed_trade(data):
+
+    if not data:
+        return
+
+    result = data.get(
+        "result"
+    )
+
+    pnl = float(
+        data.get(
+            "pnl_points",
+            0
+        )
+    )
+
+    _STATE["total_closed"] += 1
+
+    if result == "WIN":
+
+        _STATE["wins"] += 1
+        _STATE["gross_profit"] += max(
+            pnl,
+            0
+        )
+
+    elif result == "LOSS":
+
+        _STATE["losses"] += 1
+        _STATE["gross_loss"] += abs(
+            min(pnl, 0)
+        )
+
+    elif result == "TIME_EXIT":
+
+        _STATE["time_exits"] += 1
+
+    elif result == "REVERSAL":
+
+        _STATE["reversals"] += 1
+
+        if pnl > 0:
+            _STATE["wins"] += 1
+            _STATE["gross_profit"] += pnl
+
+        elif pnl < 0:
+            _STATE["losses"] += 1
+            _STATE["gross_loss"] += abs(pnl)
+
+    tp_level = data.get(
+        "tp_level"
+    )
+
+    if tp_level == "TP1":
+        _STATE["tp1_hits"] += 1
+
+    elif tp_level == "TP2":
+        _STATE["tp2_hits"] += 1
+
+    elif tp_level == "TP3":
+        _STATE["tp3_hits"] += 1
+
+
+def get_statistics():
+
+    total = (
+        _STATE["wins"]
+        +
+        _STATE["losses"]
+    )
+
+    if total > 0:
+
+        win_rate = (
+            _STATE["wins"]
+            /
+            total
+            *
+            100.0
+        )
+
+    else:
+
+        win_rate = 0.0
+
+    if (
+        _STATE["gross_loss"]
+        > 0
+    ):
+
+        profit_factor = (
+            _STATE["gross_profit"]
+            /
+            _STATE["gross_loss"]
+        )
+
+    else:
+
+        profit_factor = (
+            math.inf
+            if _STATE["gross_profit"] > 0
+            else 0.0
+        )
+
+    return {
+        "date": _today_key(),
+        "trades_today": _STATE[
+            "trades_today"
+        ],
+        "remaining_today": (
+            trades_remaining_today()
+        ),
+        "max_trades_per_day": (
+            MAX_TRADES_PER_DAY
+        ),
+        "total_closed": _STATE[
+            "total_closed"
+        ],
+        "wins": _STATE[
+            "wins"
+        ],
+        "losses": _STATE[
+            "losses"
+        ],
+        "time_exits": _STATE[
+            "time_exits"
+        ],
+        "reversals": _STATE[
+            "reversals"
+        ],
+        "tp1_hits": _STATE[
+            "tp1_hits"
+        ],
+        "tp2_hits": _STATE[
+            "tp2_hits"
+        ],
+        "tp3_hits": _STATE[
+            "tp3_hits"
+        ],
+        "win_rate": round(
+            win_rate,
+            2
+        ),
+        "target_win_rate": (
+            TARGET_WIN_RATE
+        ),
+        "profit_factor": (
+            round(
+                profit_factor,
+                2
+            )
+            if math.isfinite(
+                profit_factor
+            )
+            else None
+        ),
+        "gross_profit_points": round(
+            _STATE[
+                "gross_profit"
+            ],
+            5
+        ),
+        "gross_loss_points": round(
+            _STATE[
+                "gross_loss"
+            ],
+            5
+        ),
+    }
+
+
+def format_statistics():
+
+    s = get_statistics()
+
+    pf = s["profit_factor"]
+
+    pf_text = (
+        "∞"
+        if pf is None
+        else
+        f"{pf:.2f}"
+    )
+
+    return (
+        "📊 <b>MEHDI GOLD AI PRO V6</b>\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"📅 التاريخ: {s['date']}\n"
+        f"📈 صفقات اليوم: "
+        f"{s['trades_today']}/"
+        f"{s['max_trades_per_day']}\n"
+        f"🎯 المتبقي: "
+        f"{s['remaining_today']}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"✅ Wins: {s['wins']}\n"
+        f"❌ Losses: {s['losses']}\n"
+        f"📊 Win Rate: "
+        f"{s['win_rate']:.2f}%\n"
+        f"🎯 Target: "
+        f"{s['target_win_rate']:.0f}%\n"
+        f"💰 Profit Factor: {pf_text}\n"
+        "━━━━━━━━━━━━━━━━━━\n"
+        f"🎯 TP1: {s['tp1_hits']}\n"
+        f"🎯 TP2: {s['tp2_hits']}\n"
+        f"🎯 TP3: {s['tp3_hits']}\n"
+        f"⏱ Time Exit: {s['time_exits']}\n"
+        f"🔄 Reversal: {s['reversals']}"
     )
 
 
 # ============================================================
-# TEST
+# TELEGRAM CLOSE MESSAGE
 # ============================================================
 
-if __name__ == "__main__":
+def format_close_signal(
+    data,
+    *args,
+    **kwargs
+):
 
-    print(
-        "=========================================="
+    if not data:
+        return None
+
+    pnl = float(
+        data["pnl_points"]
     )
 
-    print(
-        "MEHDI GOLD AI PRO V5"
+    # --------------------------------------------------------
+    # IMPORTANT:
+    # Keep the existing project conversion.
+    # If your broker uses a different contract/lot value,
+    # change these two constants in your config.
+    # --------------------------------------------------------
+
+    USD_PER_POINT_PER_LOT = 1.0
+
+    usd = (
+        pnl
+        *
+        USD_PER_POINT_PER_LOT
     )
 
-    print(
-        "LSE PRIMARY MARKET DATA"
+    mad = usd * 10
+
+    emoji = (
+        "✅"
+        if pnl >= 0
+        else
+        "❌"
     )
 
-    print(
-        "XAU/USD M5 + M15"
+    level = ""
+
+    if data.get(
+        "tp_level"
+    ):
+
+        level = (
+            f"\n🎯 <b>"
+            f"{data['tp_level']}"
+            f"</b>"
+        )
+
+    stats = get_statistics()
+
+    return (
+        f"{emoji} "
+        f"<b>XAU/USD | إغلاق الصفقة</b>\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"📊 {data['signal']}\n"
+        f"💵 الدخول: "
+        f"{data['entry_price']}\n"
+        f"💸 الإغلاق: "
+        f"{data['exit_price']}\n"
+        f"📝 {data['reason']}"
+        f"{level}\n"
+        f"⏱ "
+        f"{data['elapsed_minutes']:.0f} دقيقة\n"
+        f"━━━━━━━━━━━━━━\n"
+        f"💰 {usd:+.2f}$ | "
+        f"🇲🇦 {mad:+.0f} DH\n"
+        f"📊 Win Rate: "
+        f"{stats['win_rate']:.1f}%"
     )
 
+
+# ============================================================
+# OPTIONAL HELPERS FOR MAIN.PY / TELEGRAM
+# ============================================================
+
+def get_daily_status():
+
+    _reset_daily_state_if_needed()
+
+    return {
+        "trades_today": _STATE[
+            "trades_today"
+        ],
+        "max_trades": MAX_TRADES_PER_DAY,
+        "remaining": trades_remaining_today(),
+        "win_rate": get_statistics()[
+            "win_rate"
+        ],
+    }
+
+
+def reset_daily_counter():
+
+    _STATE["trades_today"] = 0
+
     print(
-        "=========================================="
+        "🔄 V6 daily trade counter "
+        "manually reset"
     )
 
-    m5 = get_xau_m5()
 
-    print()
+def reset_all_statistics():
 
-    m15 = get_xau_m15()
-
-    print()
+    _STATE["wins"] = 0
+    _STATE["losses"] = 0
+    _STATE["time_exits"] = 0
+    _STATE["reversals"] = 0
+    _STATE["tp1_hits"] = 0
+    _STATE["tp2_hits"] = 0
+    _STATE["tp3_hits"] = 0
+    _STATE["total_closed"] = 0
+    _STATE["gross_profit"] = 0.0
+    _STATE["gross_loss"] = 0.0
 
     print(
-        "M5:",
-        "READY"
-        if m5 is not None
-        else "NO DATA",
+        "🧹 V6 statistics reset"
     )
-
-    print(
-        "M15:",
-        "READY"
-        if m15 is not None
-        else "NO DATA",
-    )
+```
