@@ -1,25 +1,16 @@
-# strategy_v7.py
+# strategy.py
+# MEHDI GOLD AI PRO V7
+# XAU/USD M5 + M15
+# Trend + Pullback + Momentum + News Filter
 
-from dataclasses import dataclass
-from typing import Optional
 import pandas as pd
 import numpy as np
+from datetime import datetime, timezone
 
 
-@dataclass
-class Signal:
-    side: str
-    entry: float
-    sl: float
-    tp1: float
-    tp2: float
-    confidence: int
-    reason: str
-
-
-# =========================
+# ============================================================
 # SETTINGS
-# =========================
+# ============================================================
 
 EMA_FAST = 20
 EMA_MEDIUM = 50
@@ -31,6 +22,7 @@ ADX_PERIOD = 14
 
 RSI_BUY_MIN = 52
 RSI_BUY_MAX = 68
+
 RSI_SELL_MIN = 32
 RSI_SELL_MAX = 48
 
@@ -38,21 +30,28 @@ ADX_MIN = 20
 
 ATR_SL_MULTIPLIER = 1.5
 
-RR_TP1 = 1.0
-RR_TP2 = 2.0
+TP1_RR = 1.0
+TP2_RR = 2.0
 
-MAX_RISK_PERCENT = 0.5
+MIN_CONFIDENCE = 70
+
+NEWS_BLOCK_BEFORE = 30
+NEWS_BLOCK_AFTER = 20
 
 
-# =========================
+# ============================================================
 # INDICATORS
-# =========================
+# ============================================================
 
 def ema(series, period):
-    return series.ewm(span=period, adjust=False).mean()
+    return series.ewm(
+        span=period,
+        adjust=False
+    ).mean()
 
 
 def rsi(series, period=14):
+
     delta = series.diff()
 
     gain = delta.clip(lower=0)
@@ -76,6 +75,7 @@ def rsi(series, period=14):
 
 
 def atr(df, period=14):
+
     high = df["high"]
     low = df["low"]
     close = df["close"]
@@ -96,6 +96,7 @@ def atr(df, period=14):
 
 
 def macd(series):
+
     fast = ema(series, 12)
     slow = ema(series, 26)
 
@@ -106,6 +107,7 @@ def macd(series):
 
 
 def adx(df, period=14):
+
     high = df["high"]
     low = df["low"]
     close = df["close"]
@@ -114,13 +116,15 @@ def adx(df, period=14):
     down_move = -low.diff()
 
     plus_dm = np.where(
-        (up_move > down_move) & (up_move > 0),
+        (up_move > down_move) &
+        (up_move > 0),
         up_move,
         0
     )
 
     minus_dm = np.where(
-        (down_move > up_move) & (down_move > 0),
+        (down_move > up_move) &
+        (down_move > 0),
         down_move,
         0
     )
@@ -139,24 +143,36 @@ def adx(df, period=14):
 
     plus_di = (
         100 *
-        pd.Series(plus_dm, index=df.index)
-        .ewm(alpha=1 / period, adjust=False)
-        .mean()
+        pd.Series(
+            plus_dm,
+            index=df.index
+        ).ewm(
+            alpha=1 / period,
+            adjust=False
+        ).mean()
         / atr_value
     )
 
     minus_di = (
         100 *
-        pd.Series(minus_dm, index=df.index)
-        .ewm(alpha=1 / period, adjust=False)
-        .mean()
+        pd.Series(
+            minus_dm,
+            index=df.index
+        ).ewm(
+            alpha=1 / period,
+            adjust=False
+        ).mean()
         / atr_value
     )
 
     dx = (
         100 *
         (plus_di - minus_di).abs()
-        / (plus_di + minus_di).replace(0, np.nan)
+        /
+        (plus_di + minus_di).replace(
+            0,
+            np.nan
+        )
     )
 
     return dx.ewm(
@@ -166,24 +182,38 @@ def adx(df, period=14):
     ).mean()
 
 
-# =========================
-# PREPARE DATA
-# =========================
+# ============================================================
+# DATA PREPARATION
+# ============================================================
 
 def prepare_m5(df):
+
     df = df.copy()
 
-    df.columns = [c.lower().strip() for c in df.columns]
+    df.columns = [
+        str(c).lower().strip()
+        for c in df.columns
+    ]
 
-    required = {"open", "high", "low", "close"}
+    required = {
+        "open",
+        "high",
+        "low",
+        "close"
+    }
 
     if not required.issubset(df.columns):
-        raise ValueError(
-            f"M5 data must contain: {required}"
-        )
+        return None
 
-    df["ema20"] = ema(df["close"], EMA_FAST)
-    df["ema50"] = ema(df["close"], EMA_MEDIUM)
+    df["ema20"] = ema(
+        df["close"],
+        EMA_FAST
+    )
+
+    df["ema50"] = ema(
+        df["close"],
+        EMA_MEDIUM
+    )
 
     df["rsi"] = rsi(
         df["close"],
@@ -208,9 +238,23 @@ def prepare_m5(df):
 
 
 def prepare_m15(df):
+
     df = df.copy()
 
-    df.columns = [c.lower().strip() for c in df.columns]
+    df.columns = [
+        str(c).lower().strip()
+        for c in df.columns
+    ]
+
+    required = {
+        "open",
+        "high",
+        "low",
+        "close"
+    }
+
+    if not required.issubset(df.columns):
+        return None
 
     df["ema50"] = ema(
         df["close"],
@@ -225,340 +269,656 @@ def prepare_m15(df):
     return df
 
 
-# =========================
+# ============================================================
 # NEWS FILTER
-# =========================
+# ============================================================
 
 def news_blocked(
     current_time,
-    news_events,
-    before_minutes=30,
-    after_minutes=20
+    news_events=None
 ):
-    """
-    news_events format:
-
-    [
-        {
-            "time": datetime,
-            "impact": "high"
-        }
-    ]
-    """
 
     if not news_events:
         return False
 
     for event in news_events:
 
-        impact = str(
-            event.get("impact", "")
-        ).lower()
+        try:
 
-        if impact not in (
-            "high",
-            "3",
-            "red"
-        ):
+            impact = str(
+                event.get(
+                    "impact",
+                    ""
+                )
+            ).lower()
+
+            if impact not in (
+                "high",
+                "3",
+                "red"
+            ):
+                continue
+
+            event_time = event.get("time")
+
+            if event_time is None:
+                continue
+
+            if isinstance(
+                event_time,
+                str
+            ):
+
+                event_time = pd.to_datetime(
+                    event_time,
+                    utc=True
+                ).to_pydatetime()
+
+            if event_time.tzinfo is None:
+                event_time = event_time.replace(
+                    tzinfo=timezone.utc
+                )
+
+            if current_time.tzinfo is None:
+                current_time = current_time.replace(
+                    tzinfo=timezone.utc
+                )
+
+            diff_minutes = (
+                current_time - event_time
+            ).total_seconds() / 60
+
+            if (
+                -NEWS_BLOCK_BEFORE
+                <= diff_minutes
+                <= NEWS_BLOCK_AFTER
+            ):
+                return True
+
+        except Exception:
             continue
-
-        event_time = event["time"]
-
-        minutes = (
-            current_time - event_time
-        ).total_seconds() / 60
-
-        if (
-            -before_minutes
-            <= minutes
-            <= after_minutes
-        ):
-            return True
 
     return False
 
 
-# =========================
-# SWING LEVELS
-# =========================
+# ============================================================
+# ANALYZE
+# Compatible with old main.py
+# ============================================================
 
-def recent_swing_low(df, lookback=8):
-    return df["low"].iloc[-lookback:].min()
+def analyze(
+    df_m5,
+    df_m15,
+    news_events=None,
+    *args,
+    **kwargs
+):
 
+    try:
 
-def recent_swing_high(df, lookback=8):
-    return df["high"].iloc[-lookback:].max()
+        m5 = prepare_m5(df_m5)
+        m15 = prepare_m15(df_m15)
 
-
-# =========================
-# MAIN STRATEGY
-# =========================
-
-def generate_signal(
-    m5,
-    m15,
-    news_events=None
-) -> Optional[Signal]:
-
-    if len(m5) < 250:
-        return None
-
-    if len(m15) < 210:
-        return None
-
-    m5 = prepare_m5(m5)
-    m15 = prepare_m15(m15)
-
-    # IMPORTANT:
-    # Use CLOSED candles only.
-    a = m5.iloc[-2]
-    b = m5.iloc[-3]
-
-    htf = m15.iloc[-2]
-
-    current_time = (
-        m5.index[-2]
-        if isinstance(m5.index, pd.DatetimeIndex)
-        else None
-    )
-
-    # =========================
-    # NEWS
-    # =========================
-
-    if (
-        current_time is not None
-        and news_blocked(
-            current_time,
-            news_events
-        )
-    ):
-        return None
-
-    # =========================
-    # BASIC DATA CHECK
-    # =========================
-
-    values = [
-        a["close"],
-        a["ema20"],
-        a["ema50"],
-        a["rsi"],
-        a["atr"],
-        a["macd"],
-        a["macd_signal"],
-        a["adx"],
-        htf["ema50"],
-        htf["ema200"]
-    ]
-
-    if any(pd.isna(x) for x in values):
-        return None
-
-    if a["atr"] <= 0:
-        return None
-
-    if a["adx"] < ADX_MIN:
-        return None
-
-    price = float(a["close"])
-
-    # =========================
-    # HIGHER TIMEFRAME TREND
-    # =========================
-
-    htf_buy = (
-        htf["ema50"] > htf["ema200"]
-    )
-
-    htf_sell = (
-        htf["ema50"] < htf["ema200"]
-    )
-
-    # =========================
-    # M5 TREND
-    # =========================
-
-    m5_buy = (
-        a["ema20"] > a["ema50"]
-    )
-
-    m5_sell = (
-        a["ema20"] < a["ema50"]
-    )
-
-    # =========================
-    # PULLBACK
-    # =========================
-
-    pullback_buy = (
-        b["low"] <= b["ema20"]
-        or
-        b["low"] <= b["ema50"]
-    )
-
-    pullback_sell = (
-        b["high"] >= b["ema20"]
-        or
-        b["high"] >= b["ema50"]
-    )
-
-    # =========================
-    # CANDLE CONFIRMATION
-    # =========================
-
-    bullish_confirmation = (
-        a["close"] > a["open"]
-        and
-        a["close"] > b["high"]
-    )
-
-    bearish_confirmation = (
-        a["close"] < a["open"]
-        and
-        a["close"] < b["low"]
-    )
-
-    # =========================
-    # MOMENTUM
-    # =========================
-
-    buy_momentum = (
-        a["rsi"] >= RSI_BUY_MIN
-        and
-        a["rsi"] <= RSI_BUY_MAX
-        and
-        a["macd"] > a["macd_signal"]
-    )
-
-    sell_momentum = (
-        a["rsi"] >= RSI_SELL_MIN
-        and
-        a["rsi"] <= RSI_SELL_MAX
-        and
-        a["macd"] < a["macd_signal"]
-    )
-
-    # =========================
-    # BUY
-    # =========================
-
-    if (
-        htf_buy
-        and m5_buy
-        and pullback_buy
-        and bullish_confirmation
-        and buy_momentum
-    ):
-
-        swing_low = recent_swing_low(
-            m5.iloc[:-1],
-            8
-        )
-
-        atr_value = float(a["atr"])
-
-        sl = min(
-            price - atr_value * ATR_SL_MULTIPLIER,
-            swing_low
-        )
-
-        risk = price - sl
-
-        if risk <= 0:
+        if m5 is None or m15 is None:
             return None
 
-        tp1 = price + risk * RR_TP1
-        tp2 = price + risk * RR_TP2
+        if len(m5) < 250:
+            return None
 
-        confidence = 70
+        if len(m15) < 205:
+            return None
 
-        if a["adx"] >= 25:
-            confidence += 5
+        # CLOSED candles ONLY
+        candle = m5.iloc[-2]
+        previous = m5.iloc[-3]
 
-        if a["adx"] >= 30:
-            confidence += 5
+        htf = m15.iloc[-2]
 
-        if a["rsi"] >= 55:
-            confidence += 5
+        numeric_values = [
+            candle["close"],
+            candle["ema20"],
+            candle["ema50"],
+            candle["rsi"],
+            candle["atr"],
+            candle["macd"],
+            candle["macd_signal"],
+            candle["adx"],
+            htf["ema50"],
+            htf["ema200"]
+        ]
 
-        confidence = min(
-            confidence,
-            95
+        if any(
+            pd.isna(x)
+            for x in numeric_values
+        ):
+            return None
+
+        price = float(
+            candle["close"]
         )
 
-        return Signal(
-            side="BUY",
-            entry=price,
-            sl=float(sl),
-            tp1=float(tp1),
-            tp2=float(tp2),
-            confidence=confidence,
-            reason=(
-                "M15 trend + M5 pullback + "
-                "momentum + breakout"
+        current_time = None
+
+        if isinstance(
+            m5.index,
+            pd.DatetimeIndex
+        ):
+            current_time = m5.index[-2]
+
+        # ====================================================
+        # NEWS
+        # ====================================================
+
+        if current_time is not None:
+
+            if news_blocked(
+                current_time,
+                news_events
+            ):
+                print(
+                    "📰 NEWS FILTER: "
+                    "High-impact event - blocked"
+                )
+                return None
+
+        # ====================================================
+        # ADX
+        # ====================================================
+
+        if candle["adx"] < ADX_MIN:
+            return None
+
+        # ====================================================
+        # M15 TREND
+        # ====================================================
+
+        trend_buy = (
+            htf["ema50"] >
+            htf["ema200"]
+        )
+
+        trend_sell = (
+            htf["ema50"] <
+            htf["ema200"]
+        )
+
+        # ====================================================
+        # M5 TREND
+        # ====================================================
+
+        m5_buy = (
+            candle["ema20"] >
+            candle["ema50"]
+        )
+
+        m5_sell = (
+            candle["ema20"] <
+            candle["ema50"]
+        )
+
+        # ====================================================
+        # PULLBACK
+        # ====================================================
+
+        pullback_buy = (
+            previous["low"]
+            <= previous["ema20"]
+            or
+            previous["low"]
+            <= previous["ema50"]
+        )
+
+        pullback_sell = (
+            previous["high"]
+            >= previous["ema20"]
+            or
+            previous["high"]
+            >= previous["ema50"]
+        )
+
+        # ====================================================
+        # CONFIRMATION
+        # ====================================================
+
+        bullish_candle = (
+            candle["close"]
+            > candle["open"]
+            and
+            candle["close"]
+            > previous["high"]
+        )
+
+        bearish_candle = (
+            candle["close"]
+            < candle["open"]
+            and
+            candle["close"]
+            < previous["low"]
+        )
+
+        # ====================================================
+        # MOMENTUM
+        # ====================================================
+
+        buy_momentum = (
+            RSI_BUY_MIN
+            <= candle["rsi"]
+            <= RSI_BUY_MAX
+            and
+            candle["macd"]
+            > candle["macd_signal"]
+        )
+
+        sell_momentum = (
+            RSI_SELL_MIN
+            <= candle["rsi"]
+            <= RSI_SELL_MAX
+            and
+            candle["macd"]
+            < candle["macd_signal"]
+        )
+
+        # ====================================================
+        # BUY
+        # ====================================================
+
+        if (
+            trend_buy
+            and
+            m5_buy
+            and
+            pullback_buy
+            and
+            bullish_candle
+            and
+            buy_momentum
+        ):
+
+            atr_value = float(
+                candle["atr"]
+            )
+
+            swing_low = float(
+                m5.iloc[-10:-1]["low"].min()
+            )
+
+            sl = min(
+                price -
+                atr_value *
+                ATR_SL_MULTIPLIER,
+                swing_low
+            )
+
+            risk = price - sl
+
+            if risk <= 0:
+                return None
+
+            tp1 = price + risk * TP1_RR
+            tp2 = price + risk * TP2_RR
+
+            confidence = 70
+
+            if candle["adx"] >= 25:
+                confidence += 5
+
+            if candle["adx"] >= 30:
+                confidence += 5
+
+            if candle["rsi"] >= 55:
+                confidence += 5
+
+            confidence = min(
+                confidence,
+                95
+            )
+
+            if confidence < MIN_CONFIDENCE:
+                return None
+
+            return {
+                "signal": "BUY",
+                "direction": "BUY",
+                "side": "BUY",
+
+                "price": price,
+                "entry": price,
+
+                "sl": float(sl),
+
+                "tp1": float(tp1),
+                "tp2": float(tp2),
+
+                # Compatibility with old bot
+                "tp3": float(
+                    price + risk * 2.5
+                ),
+
+                "confidence": confidence,
+
+                "duration": "5-30 Minutes",
+
+                "risk_reward": 2.0,
+
+                "reason": (
+                    "M15 trend + "
+                    "M5 pullback + "
+                    "momentum + "
+                    "breakout"
+                ),
+
+                "exit_plan": (
+                    "TP1 → protect position | "
+                    "TP2 → final target"
+                )
+            }
+
+        # ====================================================
+        # SELL
+        # ====================================================
+
+        if (
+            trend_sell
+            and
+            m5_sell
+            and
+            pullback_sell
+            and
+            bearish_candle
+            and
+            sell_momentum
+        ):
+
+            atr_value = float(
+                candle["atr"]
+            )
+
+            swing_high = float(
+                m5.iloc[-10:-1]["high"].max()
+            )
+
+            sl = max(
+                price +
+                atr_value *
+                ATR_SL_MULTIPLIER,
+                swing_high
+            )
+
+            risk = sl - price
+
+            if risk <= 0:
+                return None
+
+            tp1 = price - risk * TP1_RR
+            tp2 = price - risk * TP2_RR
+
+            confidence = 70
+
+            if candle["adx"] >= 25:
+                confidence += 5
+
+            if candle["adx"] >= 30:
+                confidence += 5
+
+            if candle["rsi"] <= 45:
+                confidence += 5
+
+            confidence = min(
+                confidence,
+                95
+            )
+
+            if confidence < MIN_CONFIDENCE:
+                return None
+
+            return {
+                "signal": "SELL",
+                "direction": "SELL",
+                "side": "SELL",
+
+                "price": price,
+                "entry": price,
+
+                "sl": float(sl),
+
+                "tp1": float(tp1),
+                "tp2": float(tp2),
+
+                "tp3": float(
+                    price - risk * 2.5
+                ),
+
+                "confidence": confidence,
+
+                "duration": "5-30 Minutes",
+
+                "risk_reward": 2.0,
+
+                "reason": (
+                    "M15 trend + "
+                    "M5 pullback + "
+                    "momentum + "
+                    "breakdown"
+                ),
+
+                "exit_plan": (
+                    "TP1 → protect position | "
+                    "TP2 → final target"
+                )
+            }
+
+        return None
+
+    except Exception as e:
+
+        print(
+            f"❌ Strategy V7 error: {e}"
+        )
+
+        return None
+
+
+# ============================================================
+# CHECK EXIT
+# Compatible with old main.py
+# ============================================================
+
+def check_exit(
+    trade,
+    current_price,
+    *args,
+    **kwargs
+):
+
+    if not trade:
+        return None
+
+    try:
+
+        direction = str(
+            trade.get(
+                "signal",
+                trade.get(
+                    "direction",
+                    ""
+                )
+            )
+        ).upper()
+
+        entry = float(
+            trade.get(
+                "entry",
+                trade.get(
+                    "price",
+                    0
+                )
             )
         )
 
-    # =========================
-    # SELL
-    # =========================
-
-    if (
-        htf_sell
-        and m5_sell
-        and pullback_sell
-        and bearish_confirmation
-        and sell_momentum
-    ):
-
-        swing_high = recent_swing_high(
-            m5.iloc[:-1],
-            8
-        )
-
-        atr_value = float(a["atr"])
-
-        sl = max(
-            price + atr_value * ATR_SL_MULTIPLIER,
-            swing_high
-        )
-
-        risk = sl - price
-
-        if risk <= 0:
-            return None
-
-        tp1 = price - risk * RR_TP1
-        tp2 = price - risk * RR_TP2
-
-        confidence = 70
-
-        if a["adx"] >= 25:
-            confidence += 5
-
-        if a["adx"] >= 30:
-            confidence += 5
-
-        if a["rsi"] <= 45:
-            confidence += 5
-
-        confidence = min(
-            confidence,
-            95
-        )
-
-        return Signal(
-            side="SELL",
-            entry=price,
-            sl=float(sl),
-            tp1=float(tp1),
-            tp2=float(tp2),
-            confidence=confidence,
-            reason=(
-                "M15 trend + M5 pullback + "
-                "momentum + breakout"
+        sl = float(
+            trade.get(
+                "sl",
+                0
             )
         )
 
-    return None
+        tp1 = float(
+            trade.get(
+                "tp1",
+                0
+            )
+        )
+
+        tp2 = float(
+            trade.get(
+                "tp2",
+                0
+            )
+        )
+
+        price = float(
+            current_price
+        )
+
+        if direction == "BUY":
+
+            if price <= sl:
+                return {
+                    "action": "CLOSE",
+                    "reason": "SL",
+                    "price": price
+                }
+
+            if price >= tp2:
+                return {
+                    "action": "CLOSE",
+                    "reason": "TP2",
+                    "price": price
+                }
+
+            if price >= tp1:
+                return {
+                    "action": "TP1",
+                    "reason": "TP1",
+                    "price": price
+                }
+
+        elif direction == "SELL":
+
+            if price >= sl:
+                return {
+                    "action": "CLOSE",
+                    "reason": "SL",
+                    "price": price
+                }
+
+            if price <= tp2:
+                return {
+                    "action": "CLOSE",
+                    "reason": "TP2",
+                    "price": price
+                }
+
+            if price <= tp1:
+                return {
+                    "action": "TP1",
+                    "reason": "TP1",
+                    "price": price
+                }
+
+        return None
+
+    except Exception as e:
+
+        print(
+            f"❌ Exit check error: {e}"
+        )
+
+        return None
+
+
+# ============================================================
+# FORMAT CLOSE SIGNAL
+# Compatible with old main.py
+# ============================================================
+
+def format_close_signal(
+    trade,
+    result=None,
+    *args,
+    **kwargs
+):
+
+    if not trade:
+        return "❌ No active trade"
+
+    direction = str(
+        trade.get(
+            "signal",
+            trade.get(
+                "direction",
+                ""
+            )
+        )
+    ).upper()
+
+    entry = trade.get(
+        "entry",
+        trade.get(
+            "price",
+            0
+        )
+    )
+
+    price = 0
+
+    reason = ""
+
+    if isinstance(result, dict):
+
+        price = result.get(
+            "price",
+            0
+        )
+
+        reason = result.get(
+            "reason",
+            result.get(
+                "action",
+                ""
+            )
+        )
+
+    elif result is not None:
+
+        reason = str(result)
+
+    return (
+        f"🔔 XAU/USD {direction}\n"
+        f"Entry: {float(entry):.2f}\n"
+        f"Close: {float(price):.2f}\n"
+        f"Reason: {reason}"
+    )
+
+
+# ============================================================
+# TEST
+# ============================================================
+
+if __name__ == "__main__":
+
+    print(
+        "✅ MEHDI GOLD AI PRO V7 strategy loaded"
+    )
+
+    print(
+        "✅ analyze() available"
+    )
+
+    print(
+        "✅ check_exit() available"
+    )
+
+    print(
+        "✅ format_close_signal() available"
+    )
